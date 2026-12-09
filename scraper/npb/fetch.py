@@ -296,18 +296,19 @@ def parse_box_new(html, path):
 
 
 def parse_box_old(html):
-    """2005~2015 game page: clubs from the flag images (flag<year>_<code>_1l = score board, home first),
-    pitchers by short name (no player links, no pitch counts)."""
+    """2005~2015 game page, pitchers by short name (no player links, no pitch counts).
+    Clubs come from the flag images: flag<year>_<code>_1m marks the batting/pitching sections, visiting club
+    first (same order as the pitcher tables). The score board flags (_1l) list the winner first, not the home club."""
     if "公式戦" not in (re.search(r"<title>([^<]*)", html) or [None, ""])[1]:
         return {"skip": True}  # all-star game, Japan Series, …
-    board = re.findall(r"flag\d{4}_([a-z]+)_1l\.", html)
+    sides = re.findall(r"flag\d{4}_([a-z]+)_1m\.", html)[:2]  # [visitor, home]
     runs = [int(x) for x in re.findall(r'class="gmboxrun"[^>]*>\s*(\d+)', html)]
     tables = [b for b in pitcher_tables(html, None) if b]
-    if len(board) < 2 or len(runs) < 2 or len(tables) != 2:
+    if len(sides) < 2 or len(runs) < 2 or len(tables) != 2:
         return None
     blocks = [[["nm:" + re.sub(r"^[●○ＨＳHS\s]+", "", n).strip(), ip_outs(ip_str(v.get("投回"))), num(v.get("自責")), 0, 0]
                for n, _, v in t if n.strip()] for t in tables]
-    return {"h": board[0], "a": board[1], "runs": runs[0] + runs[1], "b": blocks}
+    return {"h": sides[1], "a": sides[0], "runs": runs[0] + runs[1], "b": blocks, "v": 2}
 
 
 def num(v):
@@ -322,7 +323,16 @@ def ip_outs(s):
     return int(whole or 0) * 3 + (int(frac[0]) if frac else 0)
 
 
-def box_season(y, codes):
+def short_hits(block, names):
+    """how many short box-score names ('石川', '田中浩') fit one of these full names"""
+    n = 0
+    for key, *_ in block:
+        short = match_key(key[3:])
+        n += any(k == short or k.startswith(short) for k in names)
+    return n
+
+
+def box_season(y, codes, names_by_team=None):
     """GS / QS / pitches per (team, player key) plus park runs; None when box scores are missing for this season.
     player key = 'id:<number>' (2016~, full name looked up later) or 'nm:<short name>' (2005~2015)."""
     games = [g for g in game_urls(y)  # 2016~ paths name both clubs: drop all-star games (cl-pl) before fetching
@@ -354,6 +364,16 @@ def box_season(y, codes):
 
     with ThreadPoolExecutor(BOX_THREADS) as ex:
         res = [(p, g) for p, g in ex.map(one, games)]
+    # games read before the fix took home/visitor from the score board (winner first): set the sides again by
+    # which club's pitchers the names belong to, instead of opening every page again
+    for p, g in res:
+        if g and p.startswith("/bis/") and not g.get("skip") and not g.get("v") and names_by_team:
+            a, h = g["a"], g["h"]
+            keep = short_hits(g["b"][0], names_by_team.get(a, [])) + short_hits(g["b"][1], names_by_team.get(h, []))
+            swap = short_hits(g["b"][0], names_by_team.get(h, [])) + short_hits(g["b"][1], names_by_team.get(a, []))
+            if swap > keep:
+                g["a"], g["h"] = h, a
+            g["v"] = 2
     json.dump({p: g for p, g in res if g}, open(cache_file, "w", encoding="utf-8"),
               ensure_ascii=False, separators=(",", ":"))
     # only games between this season's clubs (the schedules also list all-star games, cl-pl)
@@ -430,7 +450,10 @@ def season(y):
     out = {f"hb1{y}": hb, f"pb1{y}": pb}
     if df["rows"]:
         out[f"def{y}"] = df
-    box = None if NO_BOX else box_season(y, set(codes))
+    names_by_team = {}
+    for r in pb["rows"]:
+        names_by_team.setdefault(r[1], []).append(match_key(r[2]))
+    box = None if NO_BOX else box_season(y, set(codes), names_by_team)
     if box:
         # put GS / QS / pitches into the pitching lines
         #   'id:' keys: full name from the player page -> same team + same name, else the only pitcher with that name
