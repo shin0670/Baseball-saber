@@ -262,9 +262,10 @@ def ip_outs(s):
     return int(whole or 0) * 3 + (int(frac[0]) if frac else 0)
 
 
-def box_season(y):
+def box_season(y, codes):
     """totals per (team, full name) plus park runs; None when box scores are missing for this season."""
-    games = game_urls(y)
+    # only games between this season's clubs: the schedule also lists the All-Star games (cl-pl)
+    games = [g for g in game_urls(y) if g[1] in codes and g[2] in codes]
     if not games:
         print(f"[{y}] 경기 일정/박스스코어 없음 — 선발은 추정값을 써요", flush=True)
         return None
@@ -364,7 +365,7 @@ def season(y):
     out = {f"hb1{y}": hb, f"pb1{y}": pb}
     if df["rows"]:
         out[f"def{y}"] = df
-    box = None if NO_BOX else box_season(y)
+    box = None if NO_BOX else box_season(y, set(codes))
     if box:
         # put GS / QS / pitches into the pitching lines: match by team + full name, then by name alone
         tot = {}
