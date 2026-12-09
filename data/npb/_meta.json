@@ -1,8 +1,6 @@
 {
- "scrapedAt": "2026-12-09T02:35:05+00:00",
+ "scrapedAt": "2026-12-09T02:40:48+00:00",
  "errors": [],
- "warnings": [
-  "2025: starters not matched to a pitcher line: [('cl', 'マルティネス'), ('pl', '宮城大弥'), ('pl', '今井達也'), ('cl', '村上頌樹')]"
- ],
+ "warnings": [],
  "source": "npb.jp"
 }
