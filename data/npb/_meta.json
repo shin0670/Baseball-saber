@@ -1,18 +1,6 @@
 {
- "scrapedAt": "2026-12-09T12:32:17+00:00",
+ "scrapedAt": "2026-12-09T23:28:41+00:00",
  "errors": [],
- "warnings": [
-  "2005: starters not matched to a pitcher line: [('m', 'nm:岩隈'), ('e', 'nm:清水'), ('f', 'nm:帆足'), ('l', 'nm:金村'), ('bs', 'nm:セラフィニ'), ('m', 'nm:ケビン'), ('bs', 'nm:小野'), ('m', 'nm:ユウキ'), ('m', 'nm:萩原'), ('g', 'nm:黒田')]",
-  "2006: starters not matched to a pitcher line: [('l', 'nm:川越'), ('l', 'nm:加藤'), ('bs', 'nm:西口'), ('e', 'nm:デイビー'), ('bs', 'nm:朝井'), ('e', 'nm:吉井'), ('e', 'nm:加藤'), ('bs', 'nm:山村'), ('h', 'nm:グラマン'), ('l', 'nm:カラスコ')]",
-  "2007: starters not matched to a pitcher line: [('h', 'nm:川越'), ('h', 'nm:カーター'), ('bs', 'nm:斉藤和'), ('bs', 'nm:山村'), ('l', 'nm:青山'), ('l', 'nm:牧野'), ('e', 'nm:ジョンソン'), ('l', 'nm:成瀬'), ('m', 'nm:グラマン'), ('bs', 'nm:八木')]",
-  "2008: starters not matched to a pitcher line: [('l', 'nm:金子'), ('bs', 'nm:涌井'), ('f', 'nm:成瀬'), ('m', 'nm:藤井'), ('f', 'nm:渡辺俊'), ('m', 'nm:グリン'), ('m', 'nm:スウィーニー'), ('l', 'nm:近藤'), ('bs', 'nm:キニー'), ('f', 'nm:岸')]",
-  "2009: starters not matched to a pitcher line: [('g', 'nm:ルイス'), ('c', 'nm:グライシンガー'), ('f', 'nm:岩隈'), ('e', 'nm:ダルビッシュ'), ('m', 'nm:涌井'), ('l', 'nm:清水'), ('g', 'nm:前田健'), ('c', 'nm:内海'), ('t', 'nm:由規'), ('s', 'nm:能見')]",
-  "2010: starters not matched to a pitcher line: [('f', 'nm:杉内'), ('h', 'nm:ダルビッシュ'), ('f', 'nm:大隣'), ('h', 'nm:武田勝'), ('l', 'nm:渡辺俊'), ('m', 'nm:帆足'), ('m', 'nm:山本'), ('l', 'nm:唐川'), ('m', 'nm:岸'), ('d', 'nm:前田健')]",
-  "2011: starters not matched to a pitcher line: [('f', 'nm:涌井'), ('l', 'nm:ダルビッシュ'), ('m', 'nm:岩隈'), ('e', 'nm:成瀬'), ('e', 'nm:大谷'), ('yb', 'nm:中田賢'), ('d', 'nm:大家'), ('f', 'nm:帆足'), ('l', 'nm:ウルフ'), ('m', 'nm:ラズナー')]",
-  "2012: starters not matched to a pitcher line: [('g', 'nm:石川'), ('s', 'nm:内海'), ('s', 'nm:小野'), ('e', 'nm:成瀬'), ('m', 'nm:田中'), ('g', 'nm:村中'), ('s', 'nm:澤村'), ('s', 'nm:久保'), ('e', 'nm:唐川'), ('m', 'nm:ヒメネス')]",
-  "2013: starters not matched to a pitcher line: [('s', 'nm:メッセンジャー'), ('t', 'nm:館山'), ('d', 'nm:藤井'), ('db', 'nm:吉見'), ('db', 'nm:山井'), ('l', 'nm:武田勝'), ('f', 'nm:岸'), ('d', 'nm:三浦'), ('db', 'nm:大野'), ('h', 'nm:ダックワース')]",
-  "2014: starters not matched to a pitcher line: [('d', 'nm:前田'), ('c', 'nm:川上'), ('l', 'nm:則本'), ('e', 'nm:岸'), ('s', 'nm:井納'), ('db', 'nm:石川'), ('g', 'nm:メッセンジャー'), ('t', 'nm:杉内'), ('t', 'nm:山口'), ('d', 'nm:九里')]",
-  "2015: starters not matched to a pitcher line: [('c', 'nm:小川'), ('s', 'nm:前田'), ('h', 'nm:涌井'), ('h', 'nm:大谷'), ('m', 'nm:攝津'), ('db', 'nm:ポレダ'), ('f', 'nm:レイ'), ('e', 'nm:武田勝'), ('h', 'nm:イ・デウン'), ('m', 'nm:中田')]"
- ],
+ "warnings": [],
  "source": "npb.jp"
 }
