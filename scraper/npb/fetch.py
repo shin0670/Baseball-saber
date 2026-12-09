@@ -37,7 +37,8 @@ BAT = {"試合": "G", "打席": "PA", "打数": "AB", "得点": "R", "安打": "
        "四球": "BB", "故意四": "IBB", "死球": "HBP", "三振": "SO", "併殺打": "GDP"}
 PIT = {"登板": "G", "勝利": "W", "敗北": "L", "セーブ": "SV", "ホールド": "HLD", "完投": "CG", "完封勝": "SHO",
        "打者": "TBF", "投球回": "IP", "安打": "H", "本塁打": "HR", "四球": "BB", "故意四": "IBB", "死球": "HBP",
-       "三振": "SO", "暴投": "WP", "ボーク": "BK", "失点": "R", "自責点": "ER", "先発": "GS"}
+       "三振": "SO", "暴投": "WP", "ボーク": "BK", "失点": "R", "自責点": "ER", "先発": "GS",
+       "ホール": "HLD"}  # older pages write ホールド as ホ｜ル
 FLD = {"試合": "G", "刺殺": "PO", "補殺": "A", "失策": "E", "併殺": "DP", "捕逸": "PB",
        "企図数": "SBA", "許盗塁": "SB", "盗塁刺": "CS"}
 HB = ["G", "PA", "AB", "R", "H", "2B", "3B", "HR", "TB", "RBI", "SAC", "SF", "BB", "IBB", "HBP", "SO", "GDP", "SB", "CS"]
@@ -117,43 +118,73 @@ def parse_tables(html):
     return p.tables
 
 
+def head_text(t):
+    """header label as one word: '勝 利' -> '勝利', 'セ｜ブ' -> 'セーブ'."""
+    return re.sub(r"\s+", "", t).replace("｜", "ー")
+
+
+NAME_HEADS = {"選手", "投手", "打者"}
+
+
 def head_index(row):
-    """header cells -> list of (name, start index in data rows, width)."""
+    """header cells -> list of (name, start index in data rows, width).
+    An unlabeled cell right after 投球回/投回 is the innings fraction column (older pages) and joins it."""
     out, i = [], 0
     for text, _, span in row:
-        out.append((text.replace(" ", ""), i, span))
+        t = head_text(text)
+        if not t and out and out[-1][0] in ("投球回", "投回"):
+            out[-1] = (out[-1][0], out[-1][1], out[-1][2] + span)
+        else:
+            out.append((t, i, span))
         i += span
     return out
 
 
+def is_head(row):
+    return any(head_text(c[0]) in NAME_HEADS or re.fullmatch(r"【.+】", head_text(c[0])) for c in row)
+
+
 def stat_rows(table, wanted):
-    """-> list of (name, playerId, {col: value}) from a table whose header contains '選手' (player)."""
-    rows = [r for r in table["rows"] if r]
-    hi = next((i for i, r in enumerate(rows) if any(c[0].replace(" ", "") == "選手" for c in r)), None)
-    if hi is None:
-        return []
-    head = head_index(rows[hi])
-    name_at = next(s for t, s, _ in head if t == "選手")
+    """-> list of (name, playerId, {col: value}, position or None).
+    A header row names the player column (選手 / 投手 / 打者, or 【一塁手】 on fielding pages, which also gives
+    the position for the rows under it); a table may hold several header rows."""
     out = []
-    for r in rows[hi + 1:]:
+    head = name_at = pos = None
+    for r in (r for r in table["rows"] if r):
+        if is_head(r):
+            new = head_index(r)
+            # later 【二塁手】 rows on old fielding pages leave the stat labels blank: keep the first labels
+            if head and not any(t and t not in NAME_HEADS and not t.startswith("【") for t, _, _ in new):
+                new = [(t2 if t2 and (t2 in NAME_HEADS or t2.startswith("【")) else t1, s1, w1)
+                       for (t1, s1, w1), (t2, _, _) in zip(head, new)]
+            head = new
+            for t, s_, w in head:
+                if t in NAME_HEADS or re.fullmatch(r"【.+】", t):
+                    name_at = s_ + w - 1  # 【一塁手】 spans the mark column and the name column
+                    m = re.fullmatch(r"【(.+)】", t)
+                    pos = POS_KO.get(m.group(1)) if m else pos
+                    break
+            continue
+        if head is None:
+            continue
         flat = []
         for text, href, span in r:
             flat.append((text, href))
             flat += [("", None)] * (span - 1)
-        if len(flat) <= name_at or not flat[name_at][0] or flat[name_at][0] in ("計", "合計", "チーム計"):
+        if len(flat) <= name_at or not flat[name_at][0] or "計" in flat[name_at][0]:
             continue
         name, href = flat[name_at]
-        name = name.lstrip("*+ ").replace("　", " ").strip()
+        name = name.lstrip("*+ ").replace("\u3000", " ").strip()
         m = re.search(r"/players/(\d+)", href or "")
         pid = m.group(1) if m else "npb-" + name.replace(" ", "")
         vals = {}
-        for t, s, w in head:
+        for t, s_, w in head:
             col = wanted.get(t)
-            if not col or s >= len(flat):
+            if not col or s_ >= len(flat):
                 continue
-            v = " ".join(flat[k][0] for k in range(s, min(s + w, len(flat))) if flat[k][0])
+            v = " ".join(flat[k][0] for k in range(s_, min(s_ + w, len(flat))) if flat[k][0])
             vals[col] = v.replace(",", "") if col == "IP" else v.replace(",", "").replace(" ", "")
-        out.append((name, pid, vals))
+        out.append((name, pid, vals, pos))
     return out
 
 
@@ -199,55 +230,84 @@ def player_name(pid):
 
 
 def game_urls(y):
-    """regular-season game pages from the monthly schedules: (path, home code, away code)."""
-    seen = {}
+    """regular-season game pages -> list of paths.
+    2016~: monthly schedules link /scores/<y>/<mmdd>/<home>-<away>-<n>/ (box score at …/box.html)
+    2005~2015: monthly calendars link /bis/<y>/games/s<digits>.html (one page per game, box score included)"""
+    seen = set()
     for mm in range(3, 12):
         html = fetch(f"{SITE}/games/{y}/schedule_{mm:02d}_detail.html")
-        if not html:
-            continue
-        for path, home, away in re.findall(rf"(/scores/{y}/\d{{4}}/([a-z]+)-([a-z]+)-\d+/)", html):
-            seen[path] = (home, away)
-    return [(p, h, a) for p, (h, a) in sorted(seen.items())]
+        if html:
+            seen.update(re.findall(rf"/scores/{y}/\d{{4}}/[a-z]+-[a-z]+-\d+/", html))
+    if not seen:
+        for mm in range(3, 12):
+            html = fetch(f"{SITE}/bis/{y}/calendar/index_{mm:02d}.html")
+            if html:
+                seen.update(re.findall(rf"/bis/{y}/games/s\d+\.html", html))
+    return sorted(seen)
 
 
-def box_pitchers(html):
-    """-> [away block, home block]; block = list of (playerId, outs, ER, R, pitches) in pitching order."""
-    blocks = []
+def pitcher_tables(html, name_head):
+    """box-score pitcher tables in page order -> list of rows (name cell, href, {header: text})."""
+    out = []
     for t in parse_tables(html):
         rows = [r for r in t["rows"] if r]
-        hi = next((i for i, r in enumerate(rows)
-                   if any(c[0].replace(" ", "") == "投手" for c in r) and any("投球回" in c[0] for c in r)), None)
+        hi = next((i for i, r in enumerate(rows) if any(head_text(c[0]) in ("投球回", "投回") for c in r)
+                   and any(head_text(c[0]).startswith("自責") for c in r)), None)
         if hi is None:
             continue
         head = head_index(rows[hi])
-        col = {t_: (s_, w_) for t_, s_, w_ in head}
-        cur = []
+        name_at = next((s_ for t_, s_, _ in head if t_ == name_head), 1)  # old pages: unlabeled 2nd column
+        block = []
         for r in rows[hi + 1:]:
             flat = []
             for text, href, span in r:
                 flat.append((text, href))
                 flat += [("", None)] * (span - 1)
+            if name_at >= len(flat):
+                continue
+            vals = {t_: " ".join(flat[k][0] for k in range(s_, min(s_ + w_, len(flat))) if flat[k][0])
+                    for t_, s_, w_ in head}
+            block.append((flat[name_at][0], flat[name_at][1], vals))
+        out.append(block)
+    return out
 
-            def val(h):
-                if h not in col:
-                    return ""
-                s_, w_ = col[h]
-                return " ".join(flat[k][0] for k in range(s_, min(s_ + w_, len(flat))) if flat[k][0])
 
-            name = flat[col["投手"][0]] if col["投手"][0] < len(flat) else ("", None)
-            if "計" in name[0]:
+def parse_box_new(html, path):
+    """2016~ box.html -> {"h", "a", "runs", "b": [away block, home block]}; block item = [key, outs, ER, R, pitches]."""
+    home, away = re.search(r"/([a-z]+)-([a-z]+)-\d+/$", path).groups()
+    blocks, cur = [], []
+    for table in pitcher_tables(html, "投手"):
+        for name, href, v in table:
+            if "計" in name:  # team total ends one club's pitchers
                 if cur:
                     blocks.append(cur)
                 cur = []
                 continue
-            m = re.search(r"/players/(\d+)", name[1] or "")
-            if not m:
-                continue
-            outs = ip_outs(ip_str(val("投球回")))
-            cur.append((m.group(1), outs, num(val("自責点")), num(val("失点")), num(val("投球数"))))
+            m = re.search(r"/players/(\d+)", href or "")
+            if m:
+                cur.append(["id:" + m.group(1), ip_outs(ip_str(v.get("投球回"))), num(v.get("自責点")),
+                            num(v.get("失点")), num(v.get("投球数"))])
         if cur:
             blocks.append(cur)
-    return blocks
+            cur = []
+    if len(blocks) != 2:
+        return None
+    return {"h": home, "a": away, "runs": sum(p[3] for b in blocks for p in b), "b": blocks}
+
+
+def parse_box_old(html):
+    """2005~2015 game page: clubs from the flag images (flag<year>_<code>_1l = score board, home first),
+    pitchers by short name (no player links, no pitch counts)."""
+    if "公式戦" not in (re.search(r"<title>([^<]*)", html) or [None, ""])[1]:
+        return {"skip": True}  # all-star game, Japan Series, …
+    board = re.findall(r"flag\d{4}_([a-z]+)_1l\.", html)
+    runs = [int(x) for x in re.findall(r'class="gmboxrun"[^>]*>\s*(\d+)', html)]
+    tables = [b for b in pitcher_tables(html, None) if b]
+    if len(board) < 2 or len(runs) < 2 or len(tables) != 2:
+        return None
+    blocks = [[["nm:" + re.sub(r"^[●○ＨＳHS\s]+", "", n).strip(), ip_outs(ip_str(v.get("投回"))), num(v.get("自責")), 0, 0]
+               for n, _, v in t if n.strip()] for t in tables]
+    return {"h": board[0], "a": board[1], "runs": runs[0] + runs[1], "b": blocks}
 
 
 def num(v):
@@ -263,9 +323,10 @@ def ip_outs(s):
 
 
 def box_season(y, codes):
-    """totals per (team, full name) plus park runs; None when box scores are missing for this season."""
-    # only games between this season's clubs: the schedule also lists the All-Star games (cl-pl)
-    games = [g for g in game_urls(y) if g[1] in codes and g[2] in codes]
+    """GS / QS / pitches per (team, player key) plus park runs; None when box scores are missing for this season.
+    player key = 'id:<number>' (2016~, full name looked up later) or 'nm:<short name>' (2005~2015)."""
+    games = [g for g in game_urls(y)  # 2016~ paths name both clubs: drop all-star games (cl-pl) before fetching
+             if not g.startswith("/scores/") or set(re.search(r"/([a-z]+)-([a-z]+)-\d+/$", g).groups()) <= codes]
     if not games:
         print(f"[{y}] 경기 일정/박스스코어 없음 — 선발은 추정값을 써요", flush=True)
         return None
@@ -274,48 +335,50 @@ def box_season(y, codes):
     # only opens new games instead of all ~860 pages again
     cache_file = os.path.join(OUT, f"_box_{y}.json")
     cache = json.load(open(cache_file, encoding="utf-8")) if os.path.exists(cache_file) else {}
+    for k, v in list(cache.items()):  # first cache format: [away block, home block] with bare player ids
+        if isinstance(v, list):
+            home, away = re.search(r"/([a-z]+)-([a-z]+)-\d+/$", k).groups()
+            b = [[["id:" + p[0]] + p[1:] for p in blk] for blk in v]
+            cache[k] = {"h": home, "a": away, "runs": sum(p[3] for blk in b for p in blk), "b": b}
 
-    def one(g):
-        path, home, away = g
-        if len(cache.get(path, [])) == 2:
-            return g, cache[path]
-        html = fetch(SITE + path + "box.html")
+    def one(path):
+        if path in cache:
+            return path, cache[path]
+        new = path.startswith("/scores/")
+        html = fetch(SITE + path + ("box.html" if new else ""))
         try:
-            return g, (box_pitchers(html) if html else [])
+            return path, (parse_box_new(html, path) if new else parse_box_old(html)) if html else None
         except Exception as e:  # noqa: BLE001 — one odd page must not stop the season
             warnings.append(f"{path}: {e}")
-            return g, []
+            return path, None
 
     with ThreadPoolExecutor(BOX_THREADS) as ex:
-        res = list(ex.map(one, games))
-    cache = {g[0]: blocks for g, blocks in res if len(blocks) == 2}
-    json.dump(cache, open(cache_file, "w", encoding="utf-8"), separators=(",", ":"))
-    tot = {}       # (team, name) -> [GS, QS, NP]
-    park = {}
-    ok = 0
-    for (path, home, away), blocks in res:
-        if len(blocks) != 2:
-            continue  # rained out / not played / page layout we can't read
-        ok += 1
-        runs = sum(p[3] for b in blocks for p in b)
-        for tm, b in ((away, blocks[0]), (home, blocks[1])):
-            for i, (pid, outs, er, r, np_) in enumerate(b):
-                key = (tm, player_name(pid))
-                v = tot.setdefault(key, [0, 0, 0])
+        res = [(p, g) for p, g in ex.map(one, games)]
+    json.dump({p: g for p, g in res if g}, open(cache_file, "w", encoding="utf-8"),
+              ensure_ascii=False, separators=(",", ":"))
+    # only games between this season's clubs (the schedules also list all-star games, cl-pl)
+    played = [g for _, g in res if g and not g.get("skip") and g["h"] in codes and g["a"] in codes]
+    tot, park = {}, {}
+    for g in played:
+        for tm, b in ((g["a"], g["b"][0]), (g["h"], g["b"][1])):
+            for i, (key, outs, er, r, np_) in enumerate(b):
+                v = tot.setdefault((tm, key), [0, 0, 0])
                 v[2] += np_
                 if i == 0:
                     v[0] += 1
                     v[1] += int(outs >= 18 and er <= 3)
-        for tm, ishome in ((home, True), (away, False)):
+        for tm, ishome in ((g["h"], True), (g["a"], False)):
             v = park.setdefault(tm, [0, 0, 0, 0])
             if ishome:
-                v[0] += 1; v[1] += runs
+                v[0] += 1; v[1] += g["runs"]
             else:
-                v[2] += 1; v[3] += runs
-    share = ok / len(games)
-    print(f"[{y}] 박스스코어 {ok}/{len(games)}경기 읽음 ({share:.0%})", flush=True)
+                v[2] += 1; v[3] += g["runs"]
+    # old calendars also link non-league games (all-star, Japan Series): count only parsed league games
+    listed = len([1 for p, g in res if g is None or (not g.get("skip") and g["h"] in codes and g["a"] in codes)])
+    share = len(played) / max(1, listed)
+    print(f"[{y}] 박스스코어 {len(played)}/{listed}경기 읽음 ({share:.0%})", flush=True)
     if share < BOX_MIN_SHARE:
-        warnings.append(f"{y}: box scores read {ok}/{len(games)} — not used")
+        warnings.append(f"{y}: box scores read {len(played)}/{listed} — not used")
         return None
     return {"tot": tot, "park": park}
 
@@ -343,7 +406,7 @@ def season(y):
                 got += stat_rows(t, wanted)
             if not got:
                 warnings.append(f"{y} {kind}_{c}: 표를 못 찾음")
-            for name, pid, v in got:
+            for name, pid, v, _ in got:
                 lead = [pid, c, name, tname]
                 if kind == "idb1":
                     tgt["rows"].append(lead + [v.get(f, 0) for f in HB])
@@ -352,12 +415,14 @@ def season(y):
         html = fetch(BASE.format(y=y) + f"idf1_{c}.html")
         if html:
             for t in parse_tables(html):
-                # position heading = the last position word written before this table
+                # position: a 【一塁手】 header row inside the table (2005~2024 pages),
+                # or else the last position word written before the table
                 hits = [(t["before"].rfind(k), v) for k, v in POS_KO.items() if k in t["before"]]
-                pos = max(hits)[1] if hits else None
-                if not pos:
-                    continue
-                for name, pid, v in stat_rows(t, FLD):
+                before_pos = max(hits)[1] if hits else None
+                for name, pid, v, row_pos in stat_rows(t, FLD):
+                    pos = row_pos or before_pos
+                    if not pos:
+                        continue
                     g = float(v.get("G") or 0)
                     df["rows"].append([pid, c, name, tname, pos, str(round(g * INN_PER_G)), v.get("G", 0), 0,
                                        v.get("PO", 0), v.get("A", 0), v.get("E", 0), v.get("DP", 0), v.get("PB", 0),
@@ -367,26 +432,41 @@ def season(y):
         out[f"def{y}"] = df
     box = None if NO_BOX else box_season(y, set(codes))
     if box:
-        # put GS / QS / pitches into the pitching lines: match by team + full name, then by name alone
-        tot = {}
-        for (tm, nm), v in box["tot"].items():
-            t = tot.setdefault((tm, match_key(nm)), [0, 0, 0])
-            for i in range(3):
-                t[i] += v[i]
-        box["tot"] = tot
-        by_name = {}
-        for k in box["tot"]:
-            by_name.setdefault(k[1], []).append(k)
+        # put GS / QS / pitches into the pitching lines
+        #   'id:' keys: full name from the player page -> same team + same name, else the only pitcher with that name
+        #   'nm:' keys: short box-score name ('石川', '田中浩') -> the one pitcher on that team whose name starts so
         gi, qi, ni = (4 + PB.index(f) for f in ("GS", "QS", "NP"))  # row = id, team, name, team name, *PB
-        matched = 0
+        rows_by_team, rows_by_name = {}, {}
         for r in pb["rows"]:
-            key = (r[1], match_key(r[2]))
-            if key not in box["tot"] and len(by_name.get(key[1], [])) == 1:
-                key = by_name[key[1]][0]
-            v = box["tot"].pop(key, None)
-            if v:
-                r[gi], r[qi], r[ni] = v
-                matched += 1
+            r[gi] = r[qi] = r[ni] = 0
+            rows_by_team.setdefault(r[1], []).append(r)
+            rows_by_name.setdefault(match_key(r[2]), []).append(r)
+
+        def find(tm, key):
+            kind, val = key.split(":", 1)
+            team = rows_by_team.get(tm, [])
+            if kind == "id":
+                nm = match_key(player_name(val))
+                hit = [r for r in team if match_key(r[2]) == nm] or rows_by_name.get(nm, [])
+            else:
+                short = match_key(val)
+                hit = [r for r in team if match_key(r[2]) == short]
+                if not hit:
+                    hit = [r for r in team if match_key(r[2]).startswith(short)
+                           and short.startswith(match_key(r[2].split(" ")[0]))]
+            return hit[0] if len(hit) == 1 else None
+
+        left, hit_rows = {}, set()
+        for (tm, key), v in box["tot"].items():
+            r = find(tm, key)
+            if r is None:
+                if v[0]:
+                    left[(tm, key)] = v
+                continue
+            r[gi] += v[0]; r[qi] += v[1]; r[ni] += v[2]
+            hit_rows.add(id(r))
+        matched = len(hit_rows)
+        box["tot"] = left
         left = [k for k, v in box["tot"].items() if v[0]]
         if left:
             warnings.append(f"{y}: starters not matched to a pitcher line: {left[:10]}")
