@@ -1,0 +1,16 @@
+{
+  "name": "baseball-saber",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "scrape": "node scraper/kbo/scrape.mjs && python3 scraper/mlb/fetch.py && python3 scraper/npb/fetch.py",
+    "scrape:kbo": "node scraper/kbo/scrape.mjs",
+    "scrape:mlb": "python3 scraper/mlb/fetch.py",
+    "scrape:npb": "python3 scraper/npb/fetch.py",
+    "calc": "python3 scraper/build_all.py",
+    "serve": "python3 -m http.server 8000 -d site"
+  },
+  "dependencies": {
+    "cheerio": "1.0.0"
+  }
+}

@@ -1,0 +1,91 @@
+name: 기록 업데이트
+
+# 수집 → 계산 → 저장(commit/push)까지 해요. 배포는 Vercel이 GitHub 저장소에 새 커밋이 올라오면 알아서 해요.
+on:
+  schedule:
+    # cron은 UTC 기준(한국시간 - 9시간)
+    # 매일 밤 23:40 (KST): KBO·NPB 경기 끝난 뒤 — 3~11월
+    - cron: "40 14 * 3-11 *"
+    # 매일 아침 07:10 (KST): MLB 경기 끝난 뒤 — 3~11월
+    - cron: "10 22 * 3-11 *"
+    # 비시즌: 매주 월요일 새벽 — GitHub는 60일 동안 변화가 없으면 예약 실행을 꺼서, 계속 켜 두기 위함
+    - cron: "0 18 * 12,1,2 0"
+  workflow_dispatch:        # Actions 탭에서 "Run workflow" 버튼으로 바로 실행
+    inputs:
+      league:
+        description: "수집할 리그"
+        type: choice
+        options: [all, kbo, mlb, npb]
+        default: all
+      years:
+        description: "다시 수집할 시즌 (예: 2026, 2015-2026, 1876-2026). 비우면 올해만"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340   # 전체 역사 수집(MLB 1876~ 등)도 한 번에 끝나게 넉넉히
+    env:
+      LEAGUE: ${{ github.event.inputs.league || 'all' }}
+      YEARS: ${{ github.event.inputs.years }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: npm ci
+
+      # 세 리그는 서로 독립이라 하나가 실패해도 나머지는 계속 진행 (continue-on-error)
+      - name: KBO 기록 수집
+        if: env.LEAGUE == 'all' || env.LEAGUE == 'kbo'
+        continue-on-error: true
+        run: node scraper/kbo/scrape.mjs ${YEARS:+--years "$YEARS"}
+
+      - name: KBO 구종가치 (올해만)
+        if: (env.LEAGUE == 'all' || env.LEAGUE == 'kbo') && env.YEARS == ''
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          PITCH_DATA_DIR: data/pitch_data
+          PITCH_OUT_DIR: ${{ runner.temp }}/pitch_values
+        run: |
+          pip install --quiet requests
+          Y=$(TZ=Asia/Seoul date +%Y)
+          python scraper/kbo/collect_pitches.py --years "$Y"
+          python scraper/kbo/pitch_values.py --years "$Y"
+          python scraper/kbo/pitch_site.py "$PITCH_OUT_DIR" site/data/kbo/pitch_values.json
+
+      - name: MLB 기록 수집
+        if: env.LEAGUE == 'all' || env.LEAGUE == 'mlb'
+        continue-on-error: true
+        run: python scraper/mlb/fetch.py ${YEARS:+--years "$YEARS"}
+
+      - name: NPB 기록 수집
+        if: env.LEAGUE == 'all' || env.LEAGUE == 'npb'
+        continue-on-error: true
+        run: python scraper/npb/fetch.py ${YEARS:+--years "$YEARS"}
+
+      - name: 세이버 지표 계산
+        run: python scraper/build_all.py
+
+      - name: 바뀐 기록 저장 (commit → Vercel 자동 배포)
+        run: |
+          git config user.name "saber-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data site/data
+          git diff --cached --quiet || git commit -m "기록 업데이트 ${LEAGUE} $(TZ=Asia/Seoul date +'%Y-%m-%d %H:%M')"
+          git push
