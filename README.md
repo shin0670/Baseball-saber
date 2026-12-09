@@ -18,7 +18,8 @@ KBO · MLB · NPB 선수 기록과 세이버 지표(wOBA, wRC+, FIP, WAR 등)를
 | `data/pitch_data/올해/` | KBO 구종가치용 투구 기록 |
 | `scraper/kbo/` | KBO 수집기(`scrape.mjs`)와 구종가치 코드 |
 | `scraper/mlb/fetch.py` | MLB 수집기 — MLB 공식 Stats API |
-| `scraper/npb/fetch.py` | NPB 수집기 — npb.jp 공식 기록 페이지 |
+| `scraper/npb/fetch.py` | NPB 수집기 — npb.jp 시즌 기록 + 경기별 박스스코어(선발·QS·투구 수·구장 보정) |
+| `data/npb/_box_연도.json`, `_players.json` | NPB 박스스코어·선수 이름 캐시 (매일 업데이트 때 새 경기만 받으려고) |
 | `scraper/process.py` | 원본 → 세이버 지표 (세 리그 공통, `--league kbo/mlb/npb`) |
 | `scraper/build_all.py` | 세 리그를 한 번에 계산 |
 
@@ -59,7 +60,8 @@ npm run serve                                 # http://localhost:8000
 | 출처 | KBO 공식 기록실 | MLB Stats API | npb.jp |
 | 시작 | 1982 | 1876 | 페이지가 있는 해부터 |
 | 수비 추정(Fld) | O (2001~) | O | X (수비 이닝이 없음, 포지션 보정만) |
-| 구장 보정 | O (2001~) | O (경기 결과로 계산) | X |
+| 구장 보정 | O (2001~) | O (경기 결과로 계산) | O (박스스코어가 있는 시즌) |
+| 선발·QS·투구 수 | O | 선발·투구 수 O, QS X | O (박스스코어가 있는 시즌) |
 | 포스트시즌 | O | O | X |
 | 구종가치 | O (2009~) | X | X |
 

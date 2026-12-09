@@ -4,6 +4,10 @@ KBO 원본과 같은 모양으로 시즌마다 data/npb/연도.json 에 저장�
   python3 scraper/npb/fetch.py                  # 올해 시즌만
   python3 scraper/npb/fetch.py --years 2015-2026
   python3 scraper/npb/fetch.py --all            # 1950년부터 시도 (페이지가 없는 해는 건너뜀)
+  python3 scraper/npb/fetch.py --no-box         # 경기별 박스스코어는 건너뛰기 (빠르지만 선발·QS·투구수·구장보정 없음)
+
+시즌 합계 페이지에는 선발 등판 수가 없어서, 정규시즌 경기마다 박스스코어(npb.jp/scores/…/box.html)를 읽어
+선발(각 팀 첫 투수)·퀄리티스타트·투구 수·구장 보정용 점수를 모아요. 시즌당 경기 페이지 약 860개라 시간이 걸려요.
 
 표준 라이브러리만 써요. 표는 일본어 머리글(試合, 打席 …)을 보고 열을 찾기 때문에 열 순서가 바뀌어도 괜찮아요.
 주의: 이 코드는 npb.jp 에 직접 접속해 보지 못한 채 작성했어요. 첫 실행 로그에서 "표를 못 찾음"이 나오면
@@ -11,9 +15,13 @@ KBO 원본과 같은 모양으로 시즌마다 data/npb/연도.json 에 저장�
 """
 import json, os, re, sys, time, datetime
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 
 BASE = "https://npb.jp/bis/{y}/stats/"
+SITE = "https://npb.jp"
+BOX_THREADS = 3       # a few pages at a time, each worker still pauses between requests
+BOX_MIN_SHARE = 0.9   # use box-score totals only when at least 90% of listed games were read
 OUT = os.path.join(os.path.dirname(__file__), "..", "..", "data", "npb")  # data/npb/연도.json
 FIRST = 1950
 
@@ -33,11 +41,13 @@ PIT = {"登板": "G", "勝利": "W", "敗北": "L", "セーブ": "SV", "ホー�
 FLD = {"試合": "G", "刺殺": "PO", "補殺": "A", "失策": "E", "併殺": "DP", "捕逸": "PB",
        "企図数": "SBA", "許盗塁": "SB", "盗塁刺": "CS"}
 HB = ["G", "PA", "AB", "R", "H", "2B", "3B", "HR", "TB", "RBI", "SAC", "SF", "BB", "IBB", "HBP", "SO", "GDP", "SB", "CS"]
-PB = ["IP", "G", "W", "L", "SV", "HLD", "H", "HR", "BB", "HBP", "SO", "R", "ER", "CG", "SHO", "TBF", "IBB", "WP", "BK", "GS"]
+PB = ["IP", "G", "W", "L", "SV", "HLD", "H", "HR", "BB", "HBP", "SO", "R", "ER", "CG", "SHO", "TBF", "IBB", "WP", "BK", "GS",
+      "QS", "NP"]
 DF = ["POS", "IP", "G", "GS", "PO", "A", "E", "DP", "PB", "SB", "CS"]
 INN_PER_G = 7.5  # NPB fielding has no innings: games x 7.5 as a rough estimate (only used for positional share)
 
 errors, warnings = [], []
+NO_BOX = False
 
 
 def fetch(url):
@@ -161,6 +171,147 @@ def ip_str(v):
 def table(fields):
     return {"head": ["_", "_", "_"] + fields, "teams": [], "rows": []}
 
+# ---------- box scores: starters, quality starts, pitch counts, park runs ----------
+NAMES_FILE = os.path.join(OUT, "_players.json")  # player id -> full name, kept between runs
+_names, _names_dirty = {}, False
+
+
+def norm(name):
+    return re.sub(r"[\s　*+]", "", name or "")
+
+
+def player_name(pid):
+    """full name from the player page title: '井上 温大（読売ジャイアンツ） | 個人年度別成績 | NPB.jp …'"""
+    global _names_dirty
+    if pid in _names:
+        return _names[pid]
+    html = fetch(f"{SITE}/bis/players/{pid}.html") or ""
+    m = re.search(r"<title>\s*([^<（(|]+)", html)
+    _names[pid] = norm(m.group(1)) if m else ""
+    _names_dirty = True
+    return _names[pid]
+
+
+def game_urls(y):
+    """regular-season game pages from the monthly schedules: (path, home code, away code)."""
+    seen = {}
+    for mm in range(3, 12):
+        html = fetch(f"{SITE}/games/{y}/schedule_{mm:02d}_detail.html")
+        if not html:
+            continue
+        for path, home, away in re.findall(rf"(/scores/{y}/\d{{4}}/([a-z]+)-([a-z]+)-\d+/)", html):
+            seen[path] = (home, away)
+    return [(p, h, a) for p, (h, a) in sorted(seen.items())]
+
+
+def box_pitchers(html):
+    """-> [away block, home block]; block = list of (playerId, outs, ER, R, pitches) in pitching order."""
+    blocks = []
+    for t in parse_tables(html):
+        rows = [r for r in t["rows"] if r]
+        hi = next((i for i, r in enumerate(rows)
+                   if any(c[0].replace(" ", "") == "投手" for c in r) and any("投球回" in c[0] for c in r)), None)
+        if hi is None:
+            continue
+        head = head_index(rows[hi])
+        col = {t_: (s_, w_) for t_, s_, w_ in head}
+        cur = []
+        for r in rows[hi + 1:]:
+            flat = []
+            for text, href, span in r:
+                flat.append((text, href))
+                flat += [("", None)] * (span - 1)
+
+            def val(h):
+                if h not in col:
+                    return ""
+                s_, w_ = col[h]
+                return " ".join(flat[k][0] for k in range(s_, min(s_ + w_, len(flat))) if flat[k][0])
+
+            name = flat[col["投手"][0]] if col["投手"][0] < len(flat) else ("", None)
+            if "計" in name[0]:
+                if cur:
+                    blocks.append(cur)
+                cur = []
+                continue
+            m = re.search(r"/players/(\d+)", name[1] or "")
+            if not m:
+                continue
+            outs = ip_outs(ip_str(val("投球回")))
+            cur.append((m.group(1), outs, num(val("自責点")), num(val("失点")), num(val("投球数"))))
+        if cur:
+            blocks.append(cur)
+    return blocks
+
+
+def num(v):
+    try:
+        return int(re.sub(r"[^\d]", "", str(v)) or 0)
+    except ValueError:
+        return 0
+
+
+def ip_outs(s):
+    whole, _, frac = s.partition(" ")
+    return int(whole or 0) * 3 + (int(frac[0]) if frac else 0)
+
+
+def box_season(y):
+    """totals per (team, full name) plus park runs; None when box scores are missing for this season."""
+    games = game_urls(y)
+    if not games:
+        print(f"[{y}] 경기 일정/박스스코어 없음 — 선발은 추정값을 써요", flush=True)
+        return None
+
+    # games already read in an earlier run are kept in data/npb/_box_<year>.json, so the daily update
+    # only opens new games instead of all ~860 pages again
+    cache_file = os.path.join(OUT, f"_box_{y}.json")
+    cache = json.load(open(cache_file, encoding="utf-8")) if os.path.exists(cache_file) else {}
+
+    def one(g):
+        path, home, away = g
+        if len(cache.get(path, [])) == 2:
+            return g, cache[path]
+        html = fetch(SITE + path + "box.html")
+        try:
+            return g, (box_pitchers(html) if html else [])
+        except Exception as e:  # noqa: BLE001 — one odd page must not stop the season
+            warnings.append(f"{path}: {e}")
+            return g, []
+
+    with ThreadPoolExecutor(BOX_THREADS) as ex:
+        res = list(ex.map(one, games))
+    cache = {g[0]: blocks for g, blocks in res if len(blocks) == 2}
+    json.dump(cache, open(cache_file, "w", encoding="utf-8"), separators=(",", ":"))
+    tot = {}       # (team, name) -> [GS, QS, NP]
+    park = {}
+    ok = 0
+    for (path, home, away), blocks in res:
+        if len(blocks) != 2:
+            continue  # rained out / not played / page layout we can't read
+        ok += 1
+        runs = sum(p[3] for b in blocks for p in b)
+        for tm, b in ((away, blocks[0]), (home, blocks[1])):
+            for i, (pid, outs, er, r, np_) in enumerate(b):
+                key = (tm, player_name(pid))
+                v = tot.setdefault(key, [0, 0, 0])
+                v[2] += np_
+                if i == 0:
+                    v[0] += 1
+                    v[1] += int(outs >= 18 and er <= 3)
+        for tm, ishome in ((home, True), (away, False)):
+            v = park.setdefault(tm, [0, 0, 0, 0])
+            if ishome:
+                v[0] += 1; v[1] += runs
+            else:
+                v[2] += 1; v[3] += runs
+    share = ok / len(games)
+    print(f"[{y}] 박스스코어 {ok}/{len(games)}경기 읽음 ({share:.0%})", flush=True)
+    if share < BOX_MIN_SHARE:
+        warnings.append(f"{y}: box scores read {ok}/{len(games)} — not used")
+        return None
+    return {"tot": tot, "park": park}
+
 
 def season(y):
     idx = fetch(BASE.format(y=y))
@@ -207,6 +358,27 @@ def season(y):
     out = {f"hb1{y}": hb, f"pb1{y}": pb}
     if df["rows"]:
         out[f"def{y}"] = df
+    box = None if NO_BOX else box_season(y)
+    if box:
+        # put GS / QS / pitches into the pitching lines: match by team + full name, then by name alone
+        by_name = {}
+        for k in box["tot"]:
+            by_name.setdefault(k[1], []).append(k)
+        gi, qi, ni = (4 + PB.index(f) for f in ("GS", "QS", "NP"))  # row = id, team, name, team name, *PB
+        matched = 0
+        for r in pb["rows"]:
+            key = (r[1], norm(r[2]))
+            if key not in box["tot"] and len(by_name.get(key[1], [])) == 1:
+                key = by_name[key[1]][0]
+            v = box["tot"].pop(key, None)
+            if v:
+                r[gi], r[qi], r[ni] = v
+                matched += 1
+        left = [k for k, v in box["tot"].items() if v[0]]
+        if left:
+            warnings.append(f"{y}: starters not matched to a pitcher line: {left[:10]}")
+        print(f"[{y}] 선발·QS·투구수 연결: 투수 {matched}명 · 못 맞춘 선발 투수 {len(left)}명", flush=True)
+        out[f"park{y}"] = box["park"]
     print(f"[{y}] 팀 {len(codes)} · 타자 {len(hb['rows'])} · 투수 {len(pb['rows'])} · 수비 {len(df['rows'])}",
           flush=True)
     return out if hb["rows"] and pb["rows"] else None
@@ -221,7 +393,11 @@ def main():
     if "--years" in args:
         a, _, b = args[args.index("--years") + 1].partition("-")
         years = list(range(int(a), int(b or a) + 1))
+    global NO_BOX, _names
+    NO_BOX = "--no-box" in args
     os.makedirs(OUT, exist_ok=True)
+    if os.path.exists(NAMES_FILE):
+        _names = json.load(open(NAMES_FILE, encoding="utf-8"))
     done = 0
     for y in years:
         got = season(y)
@@ -229,6 +405,8 @@ def main():
             continue
         json.dump(got, open(os.path.join(OUT, f"{y}.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
         done += 1
+        if _names_dirty:  # save after every season so a long run that stops halfway keeps what it learned
+            json.dump(_names, open(NAMES_FILE, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     meta = {"scrapedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "errors": errors[:50], "warnings": warnings[:100], "source": "npb.jp"}
     json.dump(meta, open(os.path.join(OUT, "_meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

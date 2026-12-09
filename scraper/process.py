@@ -33,7 +33,7 @@ if "--league" in sys.argv:
 if os.path.isdir(RAW):  # MLB/NPB: one file per season (keeps every file far below GitHub's 100MB limit)
     raw = {}
     for fn in sorted(os.listdir(RAW)):
-        if fn.endswith(".json"):
+        if fn.endswith(".json") and (fn[0].isdigit() or fn == "_meta.json"):  # skip helper files like _players.json
             part = json.load(open(os.path.join(RAW, fn), encoding="utf-8"))
             if fn == "_meta.json":
                 raw["_meta"] = part
@@ -400,7 +400,7 @@ for yr in seasons:
         lob_d = p["H"] + p["BB"] + p["HBP"] - 1.4 * p["HR"]
         p["LOB%"] = (p["H"] + p["BB"] + p["HBP"] - p["R"]) / lob_d if lob_d > 0 else None
         gs = GS.get((p["id"], p["tm"]))
-        if gs is None or not has_def:  # before 2001 KBO has no GS: estimate from innings per game
+        if gs is None or (LEAGUE_ID == "kbo" and not has_def):  # before 2001 KBO has no GS: estimate from innings per game
             ipg = ip / p["G"] if p["G"] else 0
             gs = p["G"] * max(0.0, min(1.0, (ipg - 1.5) / 4.0))
             p["GS"] = None
