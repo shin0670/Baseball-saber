@@ -442,12 +442,43 @@ def season(y):
             rows_by_team.setdefault(r[1], []).append(r)
             rows_by_name.setdefault(match_key(r[2]), []).append(r)
 
+        def common(a, b):
+            """length of the longest run of characters both names share"""
+            best = 0
+            for i in range(len(a)):
+                for j in range(i + best + 1, len(a) + 1):
+                    if a[i:j] in b:
+                        best = j - i
+                    else:
+                        break
+            return best
+
+        def renamed(team, nm):
+            """player pages show the current registered name (金子千尋, 博志), season tables the name used then
+            (金子弌大, 鈴木博志): the one pitcher on the team sharing the most characters (at least 2,
+            or a one-word name wholly inside the other)"""
+            scored = []
+            for r in team:
+                k = match_key(r[2])
+                sc = common(nm, k)
+                if sc >= 2 or (sc and (k in nm or nm in k)):
+                    scored.append((sc, r))
+            if not scored:
+                return []
+            top = max(sc for sc, _ in scored)
+            return [r for sc, r in scored if sc == top]
+
         def find(tm, key):
             kind, val = key.split(":", 1)
             team = rows_by_team.get(tm, [])
             if kind == "id":
-                nm = match_key(player_name(val))
-                hit = [r for r in team if match_key(r[2]) == nm] or rows_by_name.get(nm, [])
+                full = player_name(val)
+                exact = unicodedata.normalize("NFKC", norm(full))  # keeps initials: Ｋ．ジョンソン ≠ ＤＪ．ジョンソン
+                hit = [r for r in team if unicodedata.normalize("NFKC", norm(r[2])) == exact]
+                nm = match_key(full)
+                hit = hit or [r for r in team if match_key(r[2]) == nm] or rows_by_name.get(nm, [])
+                if not hit:
+                    hit = renamed(team, nm)
             else:
                 short = match_key(val)
                 hit = [r for r in team if match_key(r[2]) == short]
