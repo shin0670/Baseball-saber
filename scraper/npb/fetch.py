@@ -13,7 +13,7 @@ KBO 원본과 같은 모양으로 시즌마다 data/npb/연도.json 에 저장�
 주의: 이 코드는 npb.jp 에 직접 접속해 보지 못한 채 작성했어요. 첫 실행 로그에서 "표를 못 찾음"이 나오면
 그 해 페이지 구조가 예상과 다른 거라 parse 부분을 고쳐야 해요.
 """
-import json, os, re, sys, time, datetime
+import json, os, re, sys, time, datetime, unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
@@ -178,6 +178,12 @@ _names, _names_dirty = {}, False
 
 def norm(name):
     return re.sub(r"[\s　*+]", "", name or "")
+
+
+def match_key(name):
+    """name form both pages agree on: player pages write foreigners as 'Ｔ．バウアー', season tables as 'バウアー'."""
+    n = unicodedata.normalize("NFKC", norm(name))
+    return re.sub(r"^([A-Za-z]+\.)+", "", n)
 
 
 def player_name(pid):
@@ -361,13 +367,19 @@ def season(y):
     box = None if NO_BOX else box_season(y)
     if box:
         # put GS / QS / pitches into the pitching lines: match by team + full name, then by name alone
+        tot = {}
+        for (tm, nm), v in box["tot"].items():
+            t = tot.setdefault((tm, match_key(nm)), [0, 0, 0])
+            for i in range(3):
+                t[i] += v[i]
+        box["tot"] = tot
         by_name = {}
         for k in box["tot"]:
             by_name.setdefault(k[1], []).append(k)
         gi, qi, ni = (4 + PB.index(f) for f in ("GS", "QS", "NP"))  # row = id, team, name, team name, *PB
         matched = 0
         for r in pb["rows"]:
-            key = (r[1], norm(r[2]))
+            key = (r[1], match_key(r[2]))
             if key not in box["tot"] and len(by_name.get(key[1], [])) == 1:
                 key = by_name[key[1]][0]
             v = box["tot"].pop(key, None)
