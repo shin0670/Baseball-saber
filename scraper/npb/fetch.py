@@ -308,7 +308,11 @@ def parse_box_old(html):
         return None
     blocks = [[["nm:" + re.sub(r"^[●○ＨＳHS\s]+", "", n).strip(), ip_outs(ip_str(v.get("投回"))), num(v.get("自責")), 0, 0]
                for n, _, v in t if n.strip()] for t in tables]
-    return {"h": sides[1], "a": sides[0], "runs": runs[0] + runs[1], "b": blocks, "v": 2}
+    # "12回戦" = 12th meeting of these two clubs; the count starts again at 1 in the playoffs / Climax Series /
+    # Japan Series, which the old pages also label 公式戦
+    n = re.search(r'class="gmdivnumber"[^>]*>\s*(\d+)回戦', html)
+    return {"h": sides[1], "a": sides[0], "runs": runs[0] + runs[1], "b": blocks, "v": 3,
+            "n": int(n.group(1)) if n else None}
 
 
 def num(v):
@@ -352,8 +356,12 @@ def box_season(y, codes, names_by_team=None):
             cache[k] = {"h": home, "a": away, "runs": sum(p[3] for blk in b for p in blk), "b": b}
 
     def one(path):
-        if path in cache:
-            return path, cache[path]
+        c = cache.get(path)
+        # old-format games read before the meeting number was kept: September on may be postseason, read again
+        late = path.startswith("/bis/") and re.search(r"/s\d{4}(\d{2})", path) and int(re.search(
+            r"/s\d{4}(\d{2})", path).group(1)) >= 9
+        if c and not (late and not c.get("skip") and "n" not in c):
+            return path, c
         new = path.startswith("/scores/")
         html = fetch(SITE + path + ("box.html" if new else ""))
         try:
@@ -376,6 +384,21 @@ def box_season(y, codes, names_by_team=None):
             g["v"] = 2
     json.dump({p: g for p, g in res if g}, open(cache_file, "w", encoding="utf-8"),
               ensure_ascii=False, separators=(",", ":"))
+    # 2005~2015: drop postseason games. Per pair of clubs the meeting number only goes up in the regular season;
+    # a number that is not higher than one already seen (or any game after that) belongs to the postseason.
+    top, post_pairs = {}, set()
+    for p, g in sorted(res):
+        if not g or g.get("skip") or not p.startswith("/bis/"):
+            continue
+        pair = frozenset((g["h"], g["a"]))
+        n = g.get("n")
+        if pair in post_pairs or (n is not None and n <= top.get(pair, 0)):
+            post_pairs.add(pair)
+            g["post"] = True
+        elif n is not None:
+            top[pair] = n
+    n_post = sum(1 for _, g in res if g and g.get("post"))
+    res = [(p, g) for p, g in res if not (g and g.get("post"))]
     # only games between this season's clubs (the schedules also list all-star games, cl-pl)
     played = [g for _, g in res if g and not g.get("skip") and g["h"] in codes and g["a"] in codes]
     tot, park = {}, {}
@@ -396,7 +419,8 @@ def box_season(y, codes, names_by_team=None):
     # old calendars also link non-league games (all-star, Japan Series): count only parsed league games
     listed = len([1 for p, g in res if g is None or (not g.get("skip") and g["h"] in codes and g["a"] in codes)])
     share = len(played) / max(1, listed)
-    print(f"[{y}] 박스스코어 {len(played)}/{listed}경기 읽음 ({share:.0%})", flush=True)
+    print(f"[{y}] 박스스코어 {len(played)}/{listed}경기 읽음 ({share:.0%})"
+          + (f" · 포스트시즌 {n_post}경기 제외" if n_post else ""), flush=True)
     if share < BOX_MIN_SHARE:
         warnings.append(f"{y}: box scores read {len(played)}/{listed} — not used")
         return None
