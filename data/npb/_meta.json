@@ -1,11 +1,6 @@
 {
- "scrapedAt": "2026-12-10T03:49:05+00:00",
+ "scrapedAt": "2026-12-11T02:59:29+00:00",
  "errors": [],
- "warnings": [
-  "2016: starters not matched to a pitcher line: [('d', 'id:33535132')]",
-  "2017: starters not matched to a pitcher line: [('d', 'id:33535132')]",
-  "2019: starters not matched to a pitcher line: [('b', 'id:51755136')]",
-  "2020: starters not matched to a pitcher line: [('b', 'id:51755136')]"
- ],
+ "warnings": [],
  "source": "npb.jp"
 }
