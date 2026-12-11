@@ -18,6 +18,7 @@ KBO · MLB · NPB 선수 기록과 세이버 지표(wOBA, wRC+, FIP, WAR 등)를
 | `data/pitch_data/올해/` | KBO 구종가치용 투구 기록 |
 | `scraper/kbo/` | KBO 수집기(`scrape.mjs`)와 구종가치 코드 |
 | `scraper/mlb/fetch.py` | MLB 수집기 — MLB 공식 Stats API |
+| `scraper/npb/history.py` | NPB 1936~2004 — 선수 개인 페이지의 연도별 기록을 시즌별로 묶음 (fetch.py가 2005년 이전 연도에 자동으로 사용) |
 | `scraper/npb/fetch.py` | NPB 수집기 — npb.jp 시즌 기록 + 경기별 박스스코어(선발·QS·투구 수·구장 보정) |
 | `data/npb/_box_연도.json`, `_players.json` | NPB 박스스코어·선수 이름 캐시 (매일 업데이트 때 새 경기만 받으려고) |
 | `scraper/process.py` | 원본 → 세이버 지표 (세 리그 공통, `--league kbo/mlb/npb`) |
@@ -38,6 +39,7 @@ KBO · MLB · NPB 선수 기록과 세이버 지표(wOBA, wRC+, FIP, WAR 등)를
 3. **MLB·NPB 전체 기록 처음 받기**: GitHub 저장소 → *Actions* → "기록 업데이트" → *Run workflow*
    - league `mlb`, years `1876-2026` → 한 번 (1시간 안팎 예상)
    - league `npb`, years `2005-2026` → 시즌당 15분 안팎이라 `2005-2015`, `2016-2026`처럼 나눠서 (하나 끝나고 다음 걸 실행)
+   - league `npb`, years `1936-2004` → 옛 시즌 (선수 페이지 약 5천 개, 처음 한 번 30분~1시간)
    끝나면 커밋이 올라오고 Vercel이 새로 배포해요.
 
 이후로는 시즌 중(3~11월) 매일 밤 23:40, 아침 07:10(한국시간)에 세 리그 올해 기록이 자동으로 업데이트돼요.
@@ -58,10 +60,10 @@ npm run serve                                 # http://localhost:8000
 | | KBO | MLB | NPB |
 |---|---|---|---|
 | 출처 | KBO 공식 기록실 | MLB Stats API | npb.jp |
-| 시작 | 1982 | 1876 | 2005 (npb.jp에 선수별 시즌 기록이 있는 첫 해) |
-| 수비 추정(Fld) | O (2001~) | O | X (수비 이닝이 없음, 포지션 보정만) |
-| 구장 보정 | O (2001~) | O (경기 결과로 계산) | O |
-| 선발·QS·투구 수 | O | 선발·투구 수 O, QS X | 선발·QS O, 투구 수는 2016~ |
+| 시작 | 1982 | 1876 | 1936 (2004년 이전은 선수 개인 페이지로 만듦) |
+| 수비 추정(Fld) | O (2001~) | O | X (수비 이닝이 없음, 포지션 보정만 2005~) |
+| 구장 보정 | O (2001~) | O (경기 결과로 계산) | O (2005~) |
+| 선발·QS·투구 수 | O | 선발·투구 수 O, QS X | 선발·QS 2005~, 투구 수 2016~ |
 | 포스트시즌 | O | O | X |
 | 구종가치 | O (2009~) | X | X |
 

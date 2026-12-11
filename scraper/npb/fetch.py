@@ -14,6 +14,8 @@ KBO 원본과 같은 모양으로 시즌마다 data/npb/연도.json 에 저장�
 그 해 페이지 구조가 예상과 다른 거라 parse 부분을 고쳐야 해요.
 """
 import json, os, re, sys, time, datetime, unicodedata
+import importlib.util
+import types
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
@@ -570,6 +572,16 @@ def main():
     if os.path.exists(NAMES_FILE):
         _names = json.load(open(NAMES_FILE, encoding="utf-8"))
     done = 0
+    old = [y for y in years if y < 2005]
+    if old:  # no season pages before 2005: build those seasons from the player pages (history.py)
+        spec = importlib.util.spec_from_file_location("npb_history", os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), "history.py"))
+        hist = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hist)
+        hist.F = types.SimpleNamespace(**globals())  # share this run's folder, request pacing and warning lists
+        hist.CACHE = os.path.join(OUT, "_history_players.json")
+        done += hist.build(old)
+        years = [y for y in years if y >= 2005]
     for y in years:
         got = season(y)
         if got is None:
