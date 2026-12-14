@@ -45,6 +45,8 @@ TEAM_KO = {
     "大映": "다이에이", "金星": "긴세이", "高橋": "다카하시", "トンボ": "돔보", "ゴールドスター": "골드스타",
     "翼": "쓰바사", "大洋軍": "다이요군", "セネタース": "세네터스", "イーグルス": "이글스", "黒鷲": "구로와시",
     "ライオン": "라이언", "朝日": "아사히", "パシフィック": "퍼시픽", "大和": "야마토", "西鉄軍": "니시테쓰군",
+    "タイガース": "타이거스(한신)", "金鯱": "긴샤치", "横浜大洋": "요코하마 다이요", "福岡ダイエー": "다이에",
+    "千葉ロッテ": "롯데", "大阪近鉄": "긴테쓰", "北海道日本ハム": "닛폰햄",
 }
 
 BAT = {k: v for k, v in F.BAT.items() if k != "故意四"}
@@ -78,14 +80,16 @@ def season_table(html, tid, wanted):
     out = []
     for row in re.findall(r'<tr class="registerStats">(.*?)</tr>', body, re.S):
         cells = [re.sub(r"<[^>]+>|&nbsp;", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
-        if len(cells) < 2 or not cells[0].isdigit():
+        # 1936~1938 were played in halves ('1936春夏', '1936秋'): keep the year, halves are added up in build()
+        ym = re.match(r"(\d{4})", cells[0]) if len(cells) >= 2 else None
+        if not ym:
             continue
         vals = {}
         for h, c in zip(heads, cells):
             col = wanted.get(h)
             if col:
                 vals[col] = c if col == "IP" else c.replace(",", "").replace(" ", "")
-        out.append((int(cells[0]), re.sub(r"\s+", "", cells[1]), vals))
+        out.append((int(ym.group(1)), re.sub(r"\s+", "", cells[1]), vals))
     return out
 
 
@@ -95,9 +99,37 @@ def read_player(pid):
         return None
     t = re.search(r"<title>\s*([^<（(|]+)", html)
     name = re.sub(r"\s+", " ", (t.group(1) if t else "").replace("　", " ")).strip()
-    return {"name": name,
+    return {"v": 2, "name": name,
             "bat": [r for r in season_table(html, "tablefix_b", BAT) if r[0] <= LAST],
             "pit": [r for r in season_table(html, "tablefix_p", PIT) if r[0] <= LAST]}
+
+
+def num(v):
+    try:
+        return float(v or 0)
+    except ValueError:
+        return 0.0
+
+
+def merged(rows, y):
+    """one line per team for season y; the two halves of 1936~1938 are added together (innings via outs)."""
+    out = {}
+    for yy, tm, v in rows:
+        if yy != y:
+            continue
+        o = out.setdefault(tm, {"_outs": 0})
+        for k, x in v.items():
+            if k == "IP":
+                o["_outs"] += F.ip_outs(F.ip_str(x))
+            else:
+                o[k] = num(o.get(k)) + num(x)
+    for o in out.values():
+        outs = o.pop("_outs")
+        o["IP"] = f"{outs // 3}" + (f" {outs % 3}/3" if outs % 3 else "")
+        for k in list(o):
+            if k != "IP" and float(o[k]).is_integer():
+                o[k] = int(o[k])
+    return out
 
 
 def build(years):
@@ -106,7 +138,9 @@ def build(years):
         return 0
     cache = json.load(open(CACHE, encoding="utf-8")) if os.path.exists(CACHE) else {}
     plist = player_list()
-    todo = [pid for pid, debut in plist if pid not in cache and debut <= max(years)]
+    # first version skipped the split seasons of 1936~1938: read those early players again
+    todo = [pid for pid, debut in plist
+            if debut <= max(years) and (pid not in cache or (debut <= 1938 and cache[pid].get("v") != 2))]
     print(f"[옛 시즌] 2004년 이전 데뷔 선수 {len(plist)}명 · 새로 받을 페이지 {len(todo)}개", flush=True)
 
     def one(pid):
@@ -132,15 +166,12 @@ def build(years):
         for pid, p in cache.items():
             # same id form as the 2005~ season tables (they have no player numbers): careers join up across 2004/05
             key = "npb-" + p["name"].replace(" ", "")
-            for yy, tm, v in p["bat"]:
-                if yy == y:
-                    teams.add(tm)
-                    hb["rows"].append([key, tm, p["name"], TEAM_KO.get(tm, tm)] + [v.get(f, 0) for f in F.HB])
-            for yy, tm, v in p["pit"]:
-                if yy == y:
-                    teams.add(tm)
-                    pb["rows"].append([key, tm, p["name"], TEAM_KO.get(tm, tm), F.ip_str(v.get("IP"))]
-                                      + [v.get(f, 0) for f in F.PB[1:]])
+            for tm, v in merged(p["bat"], y).items():
+                teams.add(tm)
+                hb["rows"].append([key, tm, p["name"], TEAM_KO.get(tm, tm)] + [v.get(f, 0) for f in F.HB])
+            for tm, v in merged(p["pit"], y).items():
+                teams.add(tm)
+                pb["rows"].append([key, tm, p["name"], TEAM_KO.get(tm, tm), v["IP"]] + [v.get(f, 0) for f in F.PB[1:]])
         if not hb["rows"] or not pb["rows"]:
             print(f"[{y}] 기록 없음 — 건너뜀", flush=True)
             continue
