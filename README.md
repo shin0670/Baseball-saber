@@ -21,6 +21,7 @@ KBO · MLB · NPB 선수 기록과 세이버 지표(wOBA, wRC+, FIP, WAR 등)를
 | `scraper/npb/history.py` | NPB 1936~2004 — 선수 개인 페이지의 연도별 기록을 시즌별로 묶음 (fetch.py가 2005년 이전 연도에 자동으로 사용) |
 | `scraper/npb/fetch.py` | NPB 수집기 — npb.jp 시즌 기록 + 경기별 박스스코어(선발·QS·투구 수·구장 보정) |
 | `data/npb/_box_연도.json`, `_players.json` | NPB 박스스코어·선수 이름 캐시 (매일 업데이트 때 새 경기만 받으려고) |
+| `data/npb/_history_players.json`, `_links.json` | NPB 선수 페이지 캐시와 선수 번호 연결표 — 동명이인을 이름이 아니라 npb.jp 선수 번호로 구분 |
 | `scraper/process.py` | 원본 → 세이버 지표 (세 리그 공통, `--league kbo/mlb/npb`) |
 | `scraper/build_all.py` | 세 리그를 한 번에 계산 |
 

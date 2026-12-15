@@ -573,13 +573,12 @@ def main():
         _names = json.load(open(NAMES_FILE, encoding="utf-8"))
     done = 0
     old = [y for y in years if y < 2005]
+    spec = importlib.util.spec_from_file_location("npb_history", os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "history.py"))
+    hist = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hist)
+    hist.F = types.SimpleNamespace(**globals())  # share this run's folder, request pacing and warning lists
     if old:  # no season pages before 2005: build those seasons from the player pages (history.py)
-        spec = importlib.util.spec_from_file_location("npb_history", os.path.join(os.path.dirname(
-            os.path.abspath(__file__)), "history.py"))
-        hist = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(hist)
-        hist.F = types.SimpleNamespace(**globals())  # share this run's folder, request pacing and warning lists
-        hist.CACHE = os.path.join(OUT, "_history_players.json")
         done += hist.build(old)
         years = [y for y in years if y >= 2005]
     for y in years:
@@ -590,6 +589,7 @@ def main():
         done += 1
         if _names_dirty:  # save after every season so a long run that stops halfway keeps what it learned
             json.dump(_names, open(NAMES_FILE, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    hist.link(years)  # season tables have no player numbers: find them on the player pages
     meta = {"scrapedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "errors": errors[:50], "warnings": warnings[:100], "source": "npb.jp"}
     json.dump(meta, open(os.path.join(OUT, "_meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
