@@ -162,6 +162,14 @@ FLD_CAP = 10.0
 RUN_GDP = 0.45
 FHIST = defaultdict(dict)  # (playerId, pos) -> {year: [range runs above avg, innings]}
 HROWS, PROWS, PSH, PSP, LEAGUE = [], [], [], [], []
+def fix_tbf(tbf, outs, h, bb, hbp):
+    """Batters faced, estimated when the source number cannot be right (old MLB seasons and postseasons, a few
+    NPB lines: e.g. 4 batters in 34 innings). Over the good lines of all three leagues batters faced is 97.6% of
+    outs + hits + walks + hit batters (median error 0.8% for 50+ innings); no real line of any size is below 70%."""
+    full = outs + h + bb + hbp
+    return float(round(0.976 * full)) if tbf < 0.7 * full and full - tbf > 3 else tbf
+
+
 players = {}
 
 for yr in seasons:
@@ -221,6 +229,7 @@ for yr in seasons:
             p[f] = num(a.get(f))
         for f in ["CG", "SHO", "QS", "BSV", "TBF", "NP", "IBB", "WP", "BK"]:
             p[f] = num(b.get(f))
+        p["TBF"] = fix_tbf(p["TBF"], p["outs"], p["H"], p["BB"], p["HBP"])
         Pt.append(p)
 
     # ---------------- league environment ----------------
@@ -478,7 +487,7 @@ for yr in seasons:
             outs = ip_outs(d.get("IP", ""))
             ip = outs / 3
             hh, hr, bb, hbp, so = (num(d.get(f)) for f in ["H", "HR", "BB", "HBP", "SO"])
-            er, tbf = num(d.get("ER")), num(d.get("TBF"))
+            er, tbf = num(d.get("ER")), fix_tbf(num(d.get("TBF")), outs, hh, bb, hbp)
             players.setdefault(d["id"], d["name"])
             PSP.append([yr, int(s) if s.isdigit() else s, d["id"], d["tm"], d["team"]] + [int(num(d.get(f))) for f in
                        ["G", "W", "L", "SV", "HLD", "CG", "SHO"]] + [outs, int(hh), int(hr), int(bb), int(hbp), int(so),

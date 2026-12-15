@@ -200,15 +200,18 @@ def club(tm):
 
 
 def line(kind, v):
-    """numbers that tell one season line from another; None when the line is (nearly) empty"""
+    """numbers that tell one season line from another"""
     if kind == "hb1":
-        t = tuple(int(num(v.get(k))) for k in ("G", "AB", "H", "2B", "HR", "RBI", "SO"))
-        return t if t[1] >= 5 else None
-    t = (F.ip_outs(F.ip_str(v.get("IP"))),) + tuple(int(num(v.get(k))) for k in ("G", "H", "SO", "ER"))
-    return t if t[0] >= 3 else None
+        return tuple(int(num(v.get(k))) for k in ("G", "AB", "H", "2B", "HR", "RBI", "SO"))
+    return (F.ip_outs(F.ip_str(v.get("IP"))),) + tuple(int(num(v.get(k))) for k in ("G", "H", "SO", "ER"))
 
 
-def match(d, y, cache):
+def size(kind, v):
+    """at-bats or outs: how much a line proves"""
+    return v[1] if kind == "hb1" else v[0]
+
+
+def match(d, y, cache, links):
     """-> ({(club code, name): player id}, [(code, name) without a player])"""
     people = {}  # club -> [(id, page name, {table: line})]
     for pid, p in cache.items():
@@ -230,10 +233,10 @@ def match(d, y, cache):
     for (c, name), ls in want.items():
         score = {}
         for pid, pname, pl in people.get(SAME.get(c, c), []):
-            same = sum(1 for k, v in ls.items() if v and pl.get(k) == v)
+            same = sum(1 for k, v in ls.items() if pl.get(k) == v and size(k, v) >= (5 if k == "hb1" else 3))
             s = 2 if full(pname) == full(name) else 1 if F.match_key(pname) == F.match_key(name) else 0
             if not s:  # other name (registered name changed): only a long enough line is proof
-                same = sum(1 for k, v in ls.items() if v and pl.get(k) == v and (v[1] if k == "hb1" else v[0]) >= 20)
+                same = sum(1 for k, v in ls.items() if pl.get(k) == v and size(k, v) >= 20)
             s += 4 * same
             if s:
                 score[pid] = s
@@ -251,6 +254,25 @@ def match(d, y, cache):
             left += ks
             for k in ks:
                 del found[k]
+    # still left: mostly players who changed their registered name. Look only at this club's players nobody took:
+    # the one who had this name in another season, else the only one with exactly the same line
+    alias = {}
+    for m in links.values():
+        for k, pid in m.items():
+            alias.setdefault(full(k.split("|", 1)[1]), set()).add(pid)
+    taken = {(r[1], r[0]) for kind in ("hb1", "pb1") for r in d[f"{kind}{y}"]["rows"]}
+    taken |= {(c, pid) for (c, _), pid in found.items()}
+    pick = {}
+    for c, name in left:
+        pool = [(pid, pl) for pid, _, pl in people.get(SAME.get(c, c), []) if (c, pid) not in taken]
+        hit = [pid for pid, _ in pool if pid in alias.get(full(name), ())]
+        hit = hit or [pid for pid, pl in pool if pl == want[(c, name)]]
+        if len(hit) == 1:
+            pick.setdefault((c, hit[0]), []).append(name)
+    for (c, pid), names in pick.items():
+        if len(names) == 1:
+            found[(c, names[0])] = pid
+            left.remove((c, names[0]))
     return found, left
 
 
@@ -258,25 +280,28 @@ def link(years):
     """put npb.jp player numbers into the 2005~ season files. Seasons never linked before are done as well."""
     links = json.load(open(LINKS, encoding="utf-8")) if os.path.exists(LINKS) else {}
     have = [int(f[:4]) for f in os.listdir(F.OUT) if re.fullmatch(r"\d{4}\.json", f)]
-    todo = sorted(y for y in have if y > LAST and (y in years or str(y) not in links))
+    todo = sorted(y for y in have if y > LAST)
     if not todo:
         return
     cache, listed = load_cache(), False
     for y in todo:
         path = os.path.join(F.OUT, f"{y}.json")
         d = json.load(open(path, encoding="utf-8"))
+        if all(r[0].isdigit() for k in ("hb1", "pb1") for r in d[f"{k}{y}"]["rows"]):
+            continue
+        online = y in years or str(y) not in links  # a season already tried: no page reading, only match again
         known = links.get(str(y), {})
-        found, left = match(d, y, cache)
+        found, left = match(d, y, cache, links)
         left = [k for k in left if "|".join(k) not in known]
-        if left and not listed:  # players not seen before
+        if left and online and not listed:  # players not seen before
             read_new(cache)
             listed = True
-            found, left = match(d, y, cache)
-        if left:  # known players whose page was read before they played this season (for this club)
+            found, left = match(d, y, cache, links)
+        if left and online:  # known players whose page was read before they played this season (for this club)
             keys = {F.match_key(n) for c, n in left if f"{c}|{n}" not in known}
             again = [pid for pid, p in cache.items() if F.match_key(p["name"]) in keys]
             read_pages(cache, again)
-            found, left = match(d, y, cache)
+            found, left = match(d, y, cache, links)
         for k in left:
             pid = known.get("|".join(k))
             if pid and pid not in {v for q, v in found.items() if q[0] == k[0]}:
@@ -295,7 +320,7 @@ def link(years):
         save(LINKS, links)
         print(f"[{y}] 선수 번호 연결 {len(found)}명 · 못 맞춤 {len(left)}명"
               + (": " + ", ".join(n for _, n in left[:10]) if left else ""), flush=True)
-        if left:
+        if left and online:
             F.warnings.append(f"{y}: no player number for {left[:20]}")
 
 
