@@ -114,7 +114,17 @@ class Tables(HTMLParser):
             self.recent = (self.recent + d)[-200:]
 
 
+def flat_innings(html):
+    """box scores put innings in a little table inside the cell (<th>5</th><td>.2</td>): turn it into plain
+    text '5 .2', else the cell is lost and every later column moves one to the left (hits read as innings)."""
+    def one(m):
+        t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>|&nbsp;", " ", m.group(0))).strip()
+        return f" {t} " if re.fullmatch(r"\d*\s*(\.\s*\d|\+)?", t) else m.group(0)
+    return re.sub(r"<table\b[^>]*>(?:(?!<table\b).)*?</table>", one, html, flags=re.S | re.I)
+
+
 def parse_tables(html):
+    html = flat_innings(html)
     p = Tables()
     p.feed(html)
     return p.tables
@@ -193,6 +203,8 @@ def stat_rows(table, wanted):
 def ip_str(v):
     """'123.1' / '123 .1' / '123 1' / '123 1/3' / '123+' -> '123 1/3' (what process.ip_outs reads)."""
     v = str(v or "0").replace("+", "").replace(" .", ".").strip()
+    if v.startswith("."):
+        v = "0" + v
     m = re.match(r"^(\d+)(?:[ .](\d)(?:/3)?)?$", v)
     if not m:
         m2 = re.match(r"^(\d)/3$", v)
@@ -294,7 +306,7 @@ def parse_box_new(html, path):
             cur = []
     if len(blocks) != 2:
         return None
-    return {"h": home, "a": away, "runs": sum(p[3] for b in blocks for p in b), "b": blocks}
+    return {"h": home, "a": away, "runs": sum(p[3] for b in blocks for p in b), "b": blocks, "v": 4}
 
 
 def parse_box_old(html):
@@ -338,6 +350,35 @@ def short_hits(block, names):
     return n
 
 
+CENTRAL = {"g", "t", "c", "d", "s", "db", "yb"}
+
+
+def not_league(res):
+    """paths of games in [(path, game)] that do not count for the regular season:
+    - playoffs / Climax Series: the meeting number of the two clubs starts again at 1 after twenty-odd meetings
+    - Japan Series: clubs of different leagues from October on (interleague play is over by July)
+    - called-off games (2016~): the replay has the same meeting number, only the last one counts"""
+    def day(p):
+        return p.split("/")[3] if p.startswith("/scores/") else re.search(r"/s\d{4}(\d{4})", p).group(1)
+
+    top, post_pairs, seen, out = {}, set(), {}, []
+    for p, g in sorted(((p, g) for p, g in res if g and not g.get("skip")), key=lambda x: (day(x[0]), x[0])):
+        pair = frozenset((g["h"], g["a"]))
+        new = p.startswith("/scores/")
+        n = int(re.search(r"-(\d+)/$", p).group(1)) if new else g.get("n")
+        japan = day(p) >= "1001" and (g["h"] in CENTRAL) != (g["a"] in CENTRAL)
+        if japan or pair in post_pairs or (n is not None and top.get(pair, 0) - n >= 10):
+            post_pairs.add(pair)
+            out.append(p)
+            continue
+        if n is not None:
+            top[pair] = max(n, top.get(pair, 0))
+            if new and (pair, n) in seen:
+                out.append(seen[(pair, n)])
+            seen[(pair, n)] = p
+    return out
+
+
 def box_season(y, codes, names_by_team=None):
     """GS / QS / pitches per (team, player key) plus park runs; None when box scores are missing for this season.
     player key = 'id:<number>' (2016~, full name looked up later) or 'nm:<short name>' (2005~2015)."""
@@ -362,9 +403,10 @@ def box_season(y, codes, names_by_team=None):
         # old-format games read before the meeting number was kept: September on may be postseason, read again
         late = path.startswith("/bis/") and re.search(r"/s\d{4}(\d{2})", path) and int(re.search(
             r"/s\d{4}(\d{2})", path).group(1)) >= 9
-        if c and not (late and not c.get("skip") and "n" not in c):
-            return path, c
         new = path.startswith("/scores/")
+        wrong = new and c and c.get("v") != 4  # read before flat_innings(): hits stored as innings, no earned runs
+        if c and not wrong and not (late and not c.get("skip") and "n" not in c):
+            return path, c
         html = fetch(SITE + path + ("box.html" if new else ""))
         try:
             return path, (parse_box_new(html, path) if new else parse_box_old(html)) if html else None
@@ -386,19 +428,8 @@ def box_season(y, codes, names_by_team=None):
             g["v"] = 2
     json.dump({p: g for p, g in res if g}, open(cache_file, "w", encoding="utf-8"),
               ensure_ascii=False, separators=(",", ":"))
-    # 2005~2015: drop postseason games. Per pair of clubs the meeting number only goes up in the regular season;
-    # a number that is not higher than one already seen (or any game after that) belongs to the postseason.
-    top, post_pairs = {}, set()
-    for p, g in sorted(res):
-        if not g or g.get("skip") or not p.startswith("/bis/"):
-            continue
-        pair = frozenset((g["h"], g["a"]))
-        n = g.get("n")
-        if pair in post_pairs or (n is not None and n <= top.get(pair, 0)):
-            post_pairs.add(pair)
-            g["post"] = True
-        elif n is not None:
-            top[pair] = n
+    for p in not_league(res):
+        next(g for q, g in res if q == p)["post"] = True
     n_post = sum(1 for _, g in res if g and g.get("post"))
     res = [(p, g) for p, g in res if not (g and g.get("post"))]
     # only games between this season's clubs (the schedules also list all-star games, cl-pl)
@@ -422,11 +453,11 @@ def box_season(y, codes, names_by_team=None):
     listed = len([1 for p, g in res if g is None or (not g.get("skip") and g["h"] in codes and g["a"] in codes)])
     share = len(played) / max(1, listed)
     print(f"[{y}] 박스스코어 {len(played)}/{listed}경기 읽음 ({share:.0%})"
-          + (f" · 포스트시즌 {n_post}경기 제외" if n_post else ""), flush=True)
+          + (f" · 포스트시즌·취소 {n_post}경기 제외" if n_post else ""), flush=True)
     if share < BOX_MIN_SHARE:
         warnings.append(f"{y}: box scores read {len(played)}/{listed} — not used")
         return None
-    return {"tot": tot, "park": park}
+    return {"tot": tot, "park": park, "outs": sum(p[1] for g in played for b in g["b"] for p in b)}
 
 
 def season(y):
@@ -536,6 +567,10 @@ def season(y):
                            and short.startswith(match_key(r[2].split(" ")[0]))]
             return hit[0] if len(hit) == 1 else None
 
+        outs = sum(ip_outs(str(r[4 + PB.index("IP")])) for r in pb["rows"])
+        print(f"[{y}] 이닝 확인: 박스스코어 {box['outs'] // 3} · 시즌 기록 {outs // 3}", flush=True)
+        if abs(box["outs"] - outs) > 0.01 * outs:
+            warnings.append(f"{y}: box-score innings {box['outs'] // 3} != season innings {outs // 3}")
         left, hit_rows = {}, set()
         for (tm, key), v in box["tot"].items():
             r = find(tm, key)
