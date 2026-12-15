@@ -1,27 +1,6 @@
 {
- "scrapedAt": "2026-12-15T06:54:34+00:00",
+ "scrapedAt": "2026-12-15T07:41:37+00:00",
  "errors": [],
- "warnings": [
-  "1998: wins 798 != losses 801",
-  "2005: no player number for [('bs', '岩下 修一'), ('bs', '筧 裕次郎'), ('d', '土谷 鉄平'), ('h', '山田 秋親'), ('h', '吉本 龍生'), ('h', '領健'), ('l', '許 銘傑'), ('yb', '北川 利之')]",
-  "2006: no player number for [('bs', '岡田 貴弘'), ('c', '岡上 和功'), ('c', '木村 一喜'), ('h', '領健'), ('m', '青松 敬鎔'), ('yb', '北川 利之'), ('yb', '田中 充')]",
-  "2007: no player number for [('c', '木村 一喜'), ('g', '亀井 義行'), ('h', '山田 秋親'), ('l', '木村 文和'), ('t', '太陽'), ('yb', '北川 利之')]",
-  "2008: no player number for [('c', '中東 直瑛'), ('h', '山田 秋親'), ('s', '高井 雄平')]",
-  "2009: no player number for [('c', '中東 直瑛'), ('e', '渡邉 恒樹'), ('f', '陽 仲壽'), ('s', '高井 雄平'), ('yb', '阿斗里'), ('yb', '高森 勇気')]",
-  "2010: no player number for [('g', '林 イー豪'), ('l', '銀仁朗'), ('t', 'ジェン')]",
-  "2011: no player number for [('yb', '阿斗里')]",
-  "2012: no player number for [('db', '阿斗里'), ('db', '啓二朗')]",
-  "2013: no player number for [('m', '青松 敬鎔')]",
-  "2014: no player number for [('db', '陳 冠宇'), ('h', '拓也'), ('l', '誠'), ('m', '青松 敬鎔')]",
-  "2015: no player number for [('h', '斐紹'), ('h', '拓也'), ('s', '金伏 ウーゴ')]",
-  "2016: no player number for [('h', '拓也')]",
-  "2017: no player number for [('d', '石垣 雅海'), ('h', '斐紹'), ('l', '誠')]",
-  "2019: no player number for [('d', '石垣 雅海')]",
-  "2020: no player number for [('e', '山﨑 幹史')]",
-  "2021: no player number for [('b', '後藤 駿太'), ('d', '石垣 雅海'), ('e', '岩見 雅紀')]",
-  "2022: no player number for [('e', '安田 悠馬'), ('l', '川野 涼多')]",
-  "2024: no player number for [('d', '石垣 雅海')]",
-  "2025: no player number for [('l', '仲三河 優太'), ('m', '石垣 雅海')]"
- ],
+ "warnings": [],
  "source": "npb.jp"
 }
