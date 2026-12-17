@@ -12,7 +12,7 @@ KBO · MLB · NPB 선수 기록과 세이버 지표(wOBA, wRC+, FIP, WAR 등)를
 | 경로 | 내용 |
 |---|---|
 | `site/index.html` | 사이트 화면 전부 |
-| `site/data/kbo/`, `mlb/`, `npb/` | 계산이 끝난 기록 (사이트가 읽는 파일) |
+| `site/data/kbo/`, `mlb/`, `npb/` | 계산이 끝난 기록 (사이트가 읽는 파일). `연도.json` 시즌별 기록, `post.json` 포스트시즌, `index.json` 검색용 선수 목록, `meta.json` 리그 환경 — 화면에 필요한 파일만 받아요 |
 | `data/kbo_raw.json` | KBO 기록실 원본 |
 | `data/mlb/연도.json`, `data/npb/연도.json` | MLB·NPB 원본 (시즌마다 한 파일) |
 | `data/pitch_data/올해/` | KBO 구종가치용 투구 기록 |
@@ -74,5 +74,5 @@ MLB도 FanGraphs 값을 가져오지 않고 KBO와 같은 공식으로 직접 �
 
 - 수집 로그(Actions → 해당 실행)에서 NPB `승`·`패` 합계가 크게 다르면 선수가 빠진 거고, `못 맞춤`은 선수 번호를 못 찾아 이름으로만 구분한 선수예요.
 - 원본의 상대 타자 수(TBF)가 말이 안 되게 작은 투수(주로 MLB 1880년대까지와 1970년대까지의 포스트시즌)는 `process.py`의 `fix_tbf`가 추정값으로 바꿔요.
-- MLB 전체 역사는 기록 파일이 커요(타자 수십만 줄). Vercel이 압축해서 보내지만 MLB 탭을 처음 열 때 몇 초 걸릴 수 있어요.
+- MLB·NPB의 '통산' 순위는 전체 시즌 파일을 모두 받아서 계산해요. 그래서 처음 열 때 몇 초 걸릴 수 있어요.
 - 데이터 출처 이용약관(KBO, MLB, NPB)을 공개 배포 전에 확인해 주세요. MLB Stats API 데이터는 MLB 저작물이에요.

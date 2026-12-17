@@ -178,6 +178,7 @@ th .code { display: block; font-size: 10.5px; color: var(--muted); font-family: 
 .lg-switch button:not([aria-pressed="true"]):hover { color: var(--ink); }
 footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 32px; color: var(--muted); font-size: 12px; }
 footer button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: 12px; }
+.busy { opacity: .45; transition: opacity .15s .15s; }
 .loading { padding: 80px 16px; text-align: center; color: var(--muted); }
 @media (max-width: 640px) {
   .panel { padding: 14px; border-radius: 12px; }
@@ -262,40 +263,68 @@ const isCho = s => /^[ㄱ-ㅎ]+$/.test(s);
 
 // ---------- data ----------
 const objs = t => t.rows.map(r => { const o = {}; t.cols.forEach((c, i) => o[c] = r[i]); return o; });
+// Files per league (made by scraper/process.py): meta.json (league numbers, clubs), <year>.json (one season),
+// post.json (postseason), index.json (player list for search). Only what the current view shows is downloaded.
+const toObjs = (cols, rows) => objs({ cols, rows });
+function getFile(d, n) {
+  return d.jobs[n] ??= fetch(`data/${d.lg_}/${n}.json`).then(r => { if (!r.ok) throw new Error(`${n}.json`); return r.json(); })
+    .then(j => { TAKE[n] ? TAKE[n](d, j) : takeSeason(d, j, n); d.have.add(n); })
+    .catch(e => { delete d.jobs[n]; throw e; });
+}
+function takeSeason(d, j, y) {
+  Object.assign(d.names, j.n);
+  const h = toObjs(d.meta.hc, j.h), p = toObjs(d.meta.pc, j.p);
+  for (const r of h) fgParts(r);
+  for (const r of p) r.IP = r.outs / 3;
+  d.seasons.set(+y, { h, p }); d.dirty = true;
+}
+const TAKE = {
+  meta(d, m) {
+    d.meta = m;
+    m.league.forEach(L => d.lg[L.y] = L);
+    d.years = m.league.map(L => L.y).sort((a, b) => b - a);
+    d.psYears = m.psYears;
+    // club list: from the league config, or (MLB) every code in the data, most recent clubs first
+    d.teams = { ...(LEAGUES[d.lg_].teams || Object.fromEntries(m.clubs.slice().sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c, , t]) => [c, t]))) };
+    for (const [c, , t] of m.clubs) if (!(c in d.teams)) d.teams[c] = t;
+  },
+  post(d, j) {
+    Object.assign(d.names, j.n);
+    d.PH = toObjs(j.hc, j.h); d.PP = toObjs(j.pc, j.p);
+    for (const r of d.PH) r.s = String(r.s);
+    for (const r of d.PP) { r.s = String(r.s); r.IP = r.outs / 3; }
+  },
+  index(d, rows) {
+    d.idx = rows.map(([id, name, y0, y1, tm, team, pa, outs, war, pos]) => {
+      const o = { id, name, y0, y1, tm, team, pa, ip: outs / 3, war, pos };
+      o.pitcher = o.ip > o.pa / 4.3; if (o.pitcher) o.pos = '투수';
+      o.cho = choOf(name); o.key = name.replace(/\s+/g, '').toLowerCase();
+      return o;
+    });
+    d.byId = new Map(d.idx.map(o => [o.id, o]));
+    for (const o of d.idx) d.names[o.id] ??= o.name;
+  },
+};
 async function load() {
-  if (CACHE[LGID]) { D = CACHE[LGID]; applyLeague(); return; }
-  const lgid = LGID;
-  const get = n => fetch(`data/${lgid}/${n}`).then(r => { if (!r.ok) throw new Error(n); return r.json(); });
-  const [h, p, ph, pp, m] = await Promise.all(['hitters.json', 'pitchers.json', 'post_hitters.json', 'post_pitchers.json', 'meta.json'].map(get));
-  D = { H: objs(h), P: objs(p), PH: objs(ph), PP: objs(pp), meta: m, names: m.players, lg: {} };
-  for (const r of D.PH) r.s = String(r.s);
-  for (const r of D.PP) r.s = String(r.s);
-  m.league.forEach(L => D.lg[L.y] = L);
-  for (const r of D.P) r.IP = r.outs / 3;
-  for (const r of D.PP) r.IP = r.outs / 3;
-  for (const r of D.H) fgParts(r);
-  D.years = m.league.map(L => L.y).sort((a, b) => b - a);
-  D.psYears = [...new Set(D.PH.map(r => r.y))].sort((a, b) => b - a);
-
-  // player index for search
-  const idx = new Map();
-  const touch = (r, kind) => {
-    let o = idx.get(r.id);
-    if (!o) idx.set(r.id, o = { id: r.id, name: D.names[r.id] || r.id, y0: r.y, y1: r.y, tm: r.tm, team: r.team, pa: 0, ip: 0, war: 0, pos: '' });
-    if (r.y < o.y0) o.y0 = r.y;
-    if (r.y >= o.y1) { o.y1 = r.y; o.tm = r.tm; o.team = r.team; if (kind === 'h' && r.pos) o.pos = r.pos; }
-    if (kind === 'h') { o.pa += r.PA || 0; o.war += r.WAR || 0; } else { o.ip += r.IP || 0; o.war += r.WAR || 0; }
-  };
-  D.H.forEach(r => touch(r, 'h')); D.P.forEach(r => touch(r, 'p'));
-  for (const o of idx.values()) { o.pitcher = o.ip > o.pa / 4.3; if (o.pitcher) o.pos = '투수'; o.cho = choOf(o.name); o.key = o.name.replace(/\s+/g, '').toLowerCase(); }
-  D.idx = [...idx.values()];
-  // club list: from the league config, or (MLB) every code in the data, most recent clubs first
-  const last = new Map();
-  for (const r of [...D.H, ...D.P]) if (!last.has(r.tm) || r.y >= last.get(r.tm).y) last.set(r.tm, { y: r.y, team: r.team });
-  D.teams = LEAGUES[lgid].teams || Object.fromEntries([...last].sort((a, b) => b[1].y - a[1].y || a[0].localeCompare(b[0])).map(([c, v]) => [c, v.team]));
-  for (const c of last.keys()) if (!(c in D.teams)) D.teams[c] = last.get(c).team;
-  CACHE[lgid] = D;
-  applyLeague();
+  const d = CACHE[LGID] ||= { lg_: LGID, meta: null, names: {}, lg: {}, H: [], P: [], PH: [], PP: [], idx: null, byId: new Map(),
+                              seasons: new Map(), have: new Set(), jobs: {}, dirty: false };
+  await getFile(d, 'meta');
+  return d;
+}
+// files the current view still needs
+function missing() {
+  const n = [];
+  if (S.player) {
+    n.push('index');
+    if (D.psYears.length) n.push('post');
+    const P = D.byId.get(S.player);
+    if (P) n.push(...D.years.filter(y => y >= P.y0 && y <= P.y1).map(String));
+  } else if (S.view === 'rank') {
+    if (S.season === 'career') n.push('index', ...D.years.map(String)); else n.push(String(S.season));
+  } else if (S.view === 'post') {
+    n.push('post'); if (S.ps === 'career') n.push('index');
+  }
+  return n.filter(x => !D.have.has(x));
 }
 function applyLeague() {
   const m = D.meta;
@@ -303,7 +332,7 @@ function applyLeague() {
   SERIES = m.series || {}; SORDER = LG.order.filter(s => s in SERIES); TEAMNOW = D.teams; TCOLOR = LG.colors;
   document.querySelectorAll('#lgsw button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lg === LGID)));
   document.title = `${LG.name} 기록 · BaseballSaber`;
-  $('#nav [data-v="post"]').hidden = !D.PH.length && !D.PP.length;
+  $('#nav [data-v="post"]').hidden = !D.psYears.length;
   $('#foot').innerHTML = '';
   $('#q').placeholder = LGID === 'kbo' ? '선수 이름 검색 (초성도 돼요: ㄱㄷㅇ)' : LGID === 'mlb' ? '선수 이름 검색 (영어: ohtani, judge)' : '선수 이름 검색 (일본어: 大谷)';
   if (m.scrapedAt) $('#foot').innerHTML = `출처: ${LG.source} · ${esc(new Date(m.scrapedAt).toLocaleString('ko-KR', { dateStyle: 'long', timeStyle: 'short' }))} 기준 · 세이버 지표는 이 사이트가 공식 기록으로 직접 계산했어요 (<button data-go="guide">계산 방식</button>)`;
@@ -402,7 +431,7 @@ const face = (id, tm, y, size = '') => {
   return `<span class="face ${size}" style="--tc:${tcol(tm)}">${esc(nm[0])}${img}</span>`;
 };
 window.faceErr = img => { const rest = (img.dataset.alt || '').split('|').filter(Boolean); if (rest.length) { img.dataset.alt = rest.slice(1).join('|'); img.src = rest[0]; } else img.remove(); };
-const lastYear = id => D.idx.find(o => o.id === id)?.y1;
+const lastYear = id => D.byId.get(id)?.y1;
 const who = r => `<button class="who" data-pid="${esc(r.id)}">${face(r.id, r.tm, r.y || lastYear(r.id), 'sm')}${esc(D.names[r.id] || r.id)}</button>`;
 function sortRows(rows, k, dir) {
   return rows.slice().sort((a, b) => { const x = a[k], y = b[k]; if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * dir; });
@@ -597,7 +626,7 @@ function warChart(rows) {
   return `<div class="chart"><svg viewBox="0 0 ${W} ${h}" width="${W}" height="${h}" role="img" aria-label="시즌별 WAR 그래프">${g}${bars}</svg></div>`;
 }
 function renderPlayer() {
-  const id = S.player, P = D.idx.find(o => o.id === id);
+  const id = S.player, P = D.byId.get(id);
   if (!P) { S.player = null; return render(); }
   const hr = D.H.filter(r => r.id === id).sort((a, b) => a.y - b.y);
   const pr = D.P.filter(r => r.id === id).sort((a, b) => a.y - b.y);
@@ -776,7 +805,7 @@ const box = $('#sbox'), qi = $('#q'), sg = $('#sugg');
 let hits = [], sel = -1;
 function search(q) {
   q = q.trim().replace(/\s+/g, '').toLowerCase();
-  if (!q || !D) return [];
+  if (!q || !D || !D.idx) return [];
   const cho = isCho(q);
   const scored = [];
   for (const o of D.idx) {
@@ -799,7 +828,11 @@ function showSugg() {
   const q = qi.value;
   hits = search(q); sel = hits.length ? 0 : -1;
   if (!q.trim()) { sg.hidden = true; box.setAttribute('aria-expanded', 'false'); return; }
-  sg.innerHTML = hits.length ? hits.map((o, i) => `<button role="option" data-pid="${esc(o.id)}" aria-selected="${i === sel}">${face(o.id, o.tm, o.y1, 'sm')}
+  if (D && !D.idx) {
+    const d = D;
+    getFile(d, 'index').then(() => { if (D === d && qi.value.trim()) showSugg(); }, () => { if (D === d) sg.innerHTML = '<div class="none">선수 목록을 불러오지 못했어요. 다시 입력해 보세요.</div>'; });
+  }
+  sg.innerHTML = !D || !D.idx ? '<div class="none">선수 목록을 불러오는 중…</div>' : hits.length ? hits.map((o, i) => `<button role="option" data-pid="${esc(o.id)}" aria-selected="${i === sel}">${face(o.id, o.tm, o.y1, 'sm')}
     <span><span class="nm">${hl(o.name, q)}</span><br><span class="info">${esc(o.team)} · ${esc(o.pos || '')} · ${o.y0 === o.y1 ? o.y0 : o.y0 + '–' + o.y1}</span></span>
     <span class="war">통산 WAR<br><b class="num">${o.war.toFixed(1)}</b></span></button>`).join('')
     : `<div class="none">'${esc(q)}' 선수를 찾지 못했어요. 이름을 다시 확인해 주세요.</div>`;
@@ -820,9 +853,27 @@ document.addEventListener('click', e => { if (!box.contains(e.target)) sg.hidden
 function openPlayer(id) { S.player = id; S.pTab = 'basic'; qi.value = ''; sg.hidden = true; qi.blur(); render(); window.scrollTo(0, 0); }
 
 // ---------- shell ----------
+let turn = 0;
 function render() {
+  const me = ++turn;
   document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', String(!S.player && b.dataset.v === S.view)));
   if (!D) return;
+  const d = D, app = $('#app'), need = missing();
+  if (need.length) {  // download first, then draw (unless the view has changed again by then)
+    const many = need.length > 40;
+    let done = 0;
+    const tell = () => { app.innerHTML = `<div class="loading">전체 시즌 기록을 불러오는 중… ${done} / ${need.length}</div>`; };
+    if (many) tell(); else app.classList.add('busy');
+    Promise.all(need.map(n => getFile(d, n).then(() => { done++; if (many && me === turn) tell(); })))
+      .then(() => { if (me === turn) render(); })
+      .catch(err => { if (me !== turn) return; app.classList.remove('busy'); app.innerHTML = `<div class="empty">기록 파일을 불러오지 못했어요 (${esc(err.message)}). 잠시 뒤 새로고침해 보세요.</div>`; });
+    return;
+  }
+  app.classList.remove('busy');
+  if (d.dirty) {
+    const ss = [...d.seasons].sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    d.H = ss.flatMap(x => x.h); d.P = ss.flatMap(x => x.p); d.dirty = false;
+  }
   if (S.player) return renderPlayer();
   ({ rank: renderRank, post: renderPost, league: renderLeague, guide: renderGuide })[S.view]();
 }
@@ -844,8 +895,12 @@ document.addEventListener('click', e => {
 });
 function start() {
   const want = LGID;
-  D = null;
-  load().then(() => { if (want !== LGID) return; S.season ??= D.years[0]; S.ps ??= D.psYears[0]; render(); })
+  D = null; turn++;
+  load().then(d => {
+    if (want !== LGID) return;
+    D = d; applyLeague(); S.season ??= D.years[0]; S.ps ??= D.psYears[0]; render();
+    setTimeout(() => getFile(d, 'index').catch(() => {}), 1500);  // search list, after the first screen
+  })
     .catch(err => { if (want !== LGID) return; $('#app').innerHTML = `<div class="empty">${LEAGUES[want].name} 기록 파일을 불러오지 못했어요 (${esc(err.message)}). 아직 수집 전이라면 GitHub Actions에서 수집을 먼저 돌려 주세요.</div>`; });
 }
 start();

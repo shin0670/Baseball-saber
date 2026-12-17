@@ -511,11 +511,41 @@ PSPCOLS = ["y", "s", "id", "tm", "team", "G", "W", "L", "SV", "HLD", "CG", "SHO"
 os.makedirs(OUT, exist_ok=True)
 sep = (",", ":")
 dump = lambda name, obj: json.dump(obj, open(f"{OUT}/{name}", "w", encoding="utf-8"), ensure_ascii=False, separators=sep)
-dump("hitters.json", {"cols": HCOLS, "rows": HROWS})
-dump("pitchers.json", {"cols": PCOLS, "rows": PROWS})
-dump("post_hitters.json", {"cols": PSHCOLS, "rows": PSH})
-dump("post_pitchers.json", {"cols": PSPCOLS, "rows": PSP})
-dump("meta.json", {"players": players, "series": SERIES_NAME, "scrapedAt": meta_in.get("scrapedAt"),
+names_of = lambda *lists: {i: players[i] for rows, at in lists for i in (r[at] for r in rows)}
+# one file per season, so the page only downloads the seasons it shows: <year>.json = {"h": batters, "p": pitchers, "n": names}
+by_h, by_p = defaultdict(list), defaultdict(list)
+for r in HROWS:
+    by_h[r[0]].append(r)
+for r in PROWS:
+    by_p[r[0]].append(r)
+for y in sorted({*by_h, *by_p}):
+    dump(f"{y}.json", {"h": by_h[y], "p": by_p[y], "n": names_of((by_h[y], 1), (by_p[y], 1))})
+dump("post.json", {"hc": PSHCOLS, "h": PSH, "pc": PSPCOLS, "p": PSP, "n": names_of((PSH, 2), (PSP, 2))})
+for old in ("hitters.json", "pitchers.json", "post_hitters.json", "post_pitchers.json"):  # files of the first version
+    if os.path.exists(f"{OUT}/{old}"):
+        os.remove(f"{OUT}/{old}")
+
+# player list for the search box: first/last season, last club, career size and WAR, position
+INDEX = {}
+for rows, cols, bat in ((HROWS, HCOLS, True), (PROWS, PCOLS, False)):
+    c = {k: i for i, k in enumerate(cols)}
+    for r in rows:
+        o = INDEX.setdefault(r[c["id"]], {"y0": r[0], "y1": r[0], "tm": r[2], "team": r[3], "pa": 0, "outs": 0, "war": 0.0, "pos": ""})
+        o["y0"] = min(o["y0"], r[0])
+        if r[0] >= o["y1"]:
+            o.update(y1=r[0], tm=r[2], team=r[3])
+            if bat and r[c["pos"]]:
+                o["pos"] = r[c["pos"]]
+        o["pa" if bat else "outs"] += r[c["PA" if bat else "outs"]] or 0
+        o["war"] += r[c["WAR"]] or 0
+dump("index.json", [[i, players[i], o["y0"], o["y1"], o["tm"], o["team"], o["pa"], o["outs"], round(o["war"], 2), o["pos"]]
+                    for i, o in INDEX.items()])
+last_club = {}
+for r in HROWS + PROWS:
+    if r[2] not in last_club or r[0] >= last_club[r[2]][0]:
+        last_club[r[2]] = (r[0], r[3])
+dump("meta.json", {"hc": HCOLS, "pc": PCOLS, "clubs": [[k, y, t] for k, (y, t) in last_club.items()],
+                   "psYears": sorted({r[0] for r in PSH + PSP}, reverse=True), "series": SERIES_NAME, "scrapedAt": meta_in.get("scrapedAt"),
                    "league": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in L.items()} for L in LEAGUE]})
 print(f"seasons {len(LEAGUE)}  hitters {len(HROWS)}  pitchers {len(PROWS)}  post-h {len(PSH)}  post-p {len(PSP)}  players {len(players)}")
 print("scrape errors:", meta_in.get("errors"))

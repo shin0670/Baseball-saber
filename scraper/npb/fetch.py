@@ -548,9 +548,18 @@ def season(y):
             top = max(sc for sc, _ in scored)
             return [r for sc, r in scored if sc == top]
 
+        # player numbers found by history.link() in an earlier run: (club, number) -> name in this season's tables
+        lf = os.path.join(OUT, "_links.json")
+        known = json.load(open(lf, encoding="utf-8")).get(str(y), {}) if os.path.exists(lf) else {}
+        known = {(k.split("|", 1)[0], pid): k.split("|", 1)[1] for k, pid in known.items()}
+
         def find(tm, key):
             kind, val = key.split(":", 1)
             team = rows_by_team.get(tm, [])
+            if kind == "id" and (tm, val) in known:
+                hit = [r for r in team if r[2] == known[(tm, val)]]
+                if len(hit) == 1:
+                    return hit[0]
             if kind == "id":
                 full = player_name(val)
                 exact = unicodedata.normalize("NFKC", norm(full))  # keeps initials: Ｋ．ジョンソン ≠ ＤＪ．ジョンソン
