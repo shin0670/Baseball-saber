@@ -235,8 +235,8 @@ const LEAGUES = {
          source: 'NPB 공식 기록 (npb.jp)', photos: false, pv: false,
          link: id => /^\d+$/.test(id) ? [`https://npb.jp/bis/players/${id}.html`, 'NPB 공식 기록에서 보기'] : null },
 };
-const LG_KEY = 'bs-league';
-let LGID = (() => { const h = location.hash.slice(1); if (LEAGUES[h]) return h; try { const v = localStorage.getItem(LG_KEY); if (LEAGUES[v]) return v; } catch (e) {} return 'kbo'; })();
+// 주소만 치고 들어오면 항상 KBO, #mlb·#npb가 붙은 주소는 그 리그로
+let LGID = (() => { const h = location.hash.slice(1); return LEAGUES[h] ? h : 'kbo'; })();
 let LG = LEAGUES[LGID];
 let SERIES = {}, SORDER = [], TEAMNOW = {}, TCOLOR = {};
 const tcol = tm => TCOLOR[tm] || '#6b7280';
@@ -885,7 +885,7 @@ function render() {
 $('#nav').onclick = e => { const b = e.target.closest('button[data-v]'); if (!b) return; S.view = b.dataset.v; S.player = null; render(); window.scrollTo(0, 0); };
 $('#lgsw').onclick = e => {
   const b = e.target.closest('button[data-lg]'); if (!b || b.dataset.lg === LGID) return;
-  LGID = b.dataset.lg; try { localStorage.setItem(LG_KEY, LGID); } catch (err) {}
+  LGID = b.dataset.lg;
   history.replaceState(null, '', '#' + LGID);
   Object.assign(S, { season: null, team: '', page: 0, ps: null, series: 'all', psPage: 0, player: null, pTab: 'basic' });
   document.querySelectorAll('#lgsw button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lg === LGID)));
