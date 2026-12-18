@@ -229,7 +229,7 @@ const LEAGUES = {
          colors: { ARI: '#a71930', ATL: '#ce1141', AZ: '#a71930', BAL: '#df4601', BOS: '#bd3039', CHC: '#0e3386', CWS: '#27251f', CIN: '#c6011f', CLE: '#00385d', COL: '#333366', DET: '#0c2340', HOU: '#eb6e1f', KC: '#004687', LAA: '#ba0021', LAD: '#005a9c', MIA: '#00a3e0', MIL: '#12284b', MIN: '#002b5c', NYM: '#002d72', NYY: '#0c2340', OAK: '#003831', ATH: '#003831', PHI: '#e81828', PIT: '#fdb827', SD: '#2f241d', SF: '#fd5a1e', SEA: '#0c2c56', STL: '#c41e3a', TB: '#092c5c', TEX: '#003278', TOR: '#134a8e', WSH: '#ab0003' },
          source: 'MLB 공식 Stats API', photos: false, pv: false,
          link: id => [`https://www.mlb.com/player/${encodeURIComponent(id)}`, 'MLB.com에서 보기'] },
-  npb: { name: 'NPB', full: 'NPB (일본 프로야구)', first: 1936, order: ['C', 'J'], post: '포스트시즌',
+  npb: { name: 'NPB', full: 'NPB (일본 프로야구)', first: 1936, order: ['1', '2', 'J'], post: '포스트시즌',
          teams: { g: '요미우리', t: '한신', db: 'DeNA', c: '히로시마', s: '야쿠르트', d: '주니치', h: '소프트뱅크', f: '닛폰햄', m: '롯데', e: '라쿠텐', l: '세이부', b: '오릭스', bs: '오릭스', bu: '긴테쓰', yb: '요코하마' },
          colors: { g: '#f97709', t: '#ffe100', db: '#0055a5', c: '#ff0000', s: '#00ab5c', d: '#002569', h: '#f8b500', f: '#006298', m: '#221815', e: '#860010', l: '#1f366a', b: '#000019', bs: '#000019', bu: '#c8102e', yb: '#0055a5' },
          source: 'NPB 공식 기록 (npb.jp)', photos: false, pv: false,
@@ -584,7 +584,7 @@ function renderPost() {
       <select class="sel" id="p-year" aria-label="시즌"><option value="career" ${career ? 'selected' : ''}>${LG.post} 통산</option>${D.psYears.map(y => `<option value="${y}" ${y === S.ps ? 'selected' : ''}>${y} 포스트시즌</option>`).join('')}</select>
       <select class="sel" id="p-series" aria-label="시리즈"><option value="all">전체 시리즈</option>${avail.map(s => `<option value="${s}" ${String(s) === String(S.series) ? 'selected' : ''}>${SERIES[s]}</option>`).join('')}</select>
     </div>
-    ${ks && ks.length ? `<p class="hint">한국시리즈 · ${ks.map(([tm, n]) => `${teamDot(tm)} ${esc(n)}`).join(' &nbsp;vs&nbsp; ')}</p>` : ''}
+    ${ks && ks.length ? `<p class="hint">${SERIES[SORDER.at(-1)]} · ${ks.map(([tm, n]) => `${teamDot(tm)} ${esc(n)}`).join(' &nbsp;vs&nbsp; ')}</p>` : ''}
   </section>
   <section class="panel"><div class="panel-h"><h2>${title} TOP 5</h2></div><div class="cats">${catHTML || '<p class="hint">기록이 없어요.</p>'}</div></section>
   <section class="panel">
@@ -602,6 +602,7 @@ function renderPost() {
 
 // ---------- player page ----------
 function seasonRank(row, key, pit, dir) {
+  if (dir < 0 && !row[key]) return '';  // no rank for a zero (0 holds is not 'first in the league')
   const y = row.y, G = D.lg[y]?.G ?? 144, src = pit ? D.P : D.H;
   const needQ = ['AVG', 'OBP', 'SLG', 'OPS', 'wRC+', 'ERA', 'WHIP', 'FIP'].includes(key);
   const pool = src.filter(r => r.y === y && r[key] != null && (!needQ || (pit ? r.IP >= G : r.PA >= Math.ceil(G * 3.1))));
@@ -766,7 +767,7 @@ function renderGuide() {
           '2005년부터는 시즌 기록 페이지를, 그 전 시즌은 선수 개인 페이지의 연도별 기록을 모아서 만들어요. 옛 시즌은 수비 기록이 없어 포지션 보정이 빠지고, 선발은 추정값이며 구장 보정이 없어요. 선수 이름도 지금 등록명으로 나와요.',
           'NPB 수비 기록에는 수비 이닝이 없어서 출장 경기로 포지션 보정만 하고 수비 범위 추정(Fld)은 0으로 둬요. 외야는 좌·중·우 구분 없이 "외야수"로 묶여요.',
           '선발 등판·퀄리티스타트·구장 보정은 경기별 박스스코어를 모아서 계산해요. 투구 수는 박스스코어에 투구 수가 나오는 2016년부터 있어요.',
-          '포스트시즌 기록은 아직 없어요. 센트럴·퍼시픽 리그를 한 리그 환경으로 계산해요.', '아래 설명은 KBO 기준으로 쓰여 있고, 계산 공식은 세 리그가 같아요.'],
+          '포스트시즌은 일본시리즈가 1950년부터, 클라이맥스시리즈가 2011년부터 있어요. 2010년까지의 일본시리즈는 경기별 기록을 더한 값이에요. 2010년 이전 클라이맥스시리즈와 플레이오프는 자세한 기록이 공개돼 있지 않아 빠져 있어요. 클라이맥스시리즈의 홀드는 2025년부터만 집계돼서 그 전에는 0으로 보여요. 센트럴·퍼시픽 리그를 한 리그 환경으로 계산해요.', '아래 설명은 KBO 기준으로 쓰여 있고, 계산 공식은 세 리그가 같아요.'],
   }[LGID];
   $('#app').innerHTML = `
   <section class="panel"><div class="panel-h"><h2>${LG.full} 데이터</h2></div><div class="prose">${LGNOTE.map(t => `<p>${t}</p>`).join('')}</div></section>
@@ -883,7 +884,6 @@ $('#lgsw').onclick = e => {
   LGID = b.dataset.lg; try { localStorage.setItem(LG_KEY, LGID); } catch (err) {}
   history.replaceState(null, '', '#' + LGID);
   Object.assign(S, { season: null, team: '', page: 0, ps: null, series: 'all', psPage: 0, player: null, pTab: 'basic' });
-  if (S.view === 'post' && LGID === 'npb') S.view = 'rank';
   document.querySelectorAll('#lgsw button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lg === LGID)));
   $('#app').innerHTML = '<div class="loading">기록을 불러오는 중…</div>'; sg.hidden = true; qi.value = '';
   start();
@@ -898,7 +898,7 @@ function start() {
   D = null; turn++;
   load().then(d => {
     if (want !== LGID) return;
-    D = d; applyLeague(); S.season ??= D.years[0]; S.ps ??= D.psYears[0]; render();
+    D = d; applyLeague(); if (S.view === 'post' && !D.psYears.length) S.view = 'rank'; S.season ??= D.years[0]; S.ps ??= D.psYears[0]; render();
     setTimeout(() => getFile(d, 'index').catch(() => {}), 1500);  // search list, after the first screen
   })
     .catch(err => { if (want !== LGID) return; $('#app').innerHTML = `<div class="empty">${LEAGUES[want].name} 기록 파일을 불러오지 못했어요 (${esc(err.message)}). 아직 수집 전이라면 GitHub Actions에서 수집을 먼저 돌려 주세요.</div>`; });

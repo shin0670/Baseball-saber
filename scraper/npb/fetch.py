@@ -634,6 +634,12 @@ def main():
         if _names_dirty:  # save after every season so a long run that stops halfway keeps what it learned
             json.dump(_names, open(NAMES_FILE, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     hist.link(years)  # season tables have no player numbers: find them on the player pages
+    spec = importlib.util.spec_from_file_location("npb_post", os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "post.py"))
+    post = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(post)
+    post.F, post.H = hist.F, hist
+    post.collect(old + years)
     meta = {"scrapedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "errors": errors[:50], "warnings": warnings[:100], "source": "npb.jp"}
     json.dump(meta, open(os.path.join(OUT, "_meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

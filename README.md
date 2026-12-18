@@ -20,6 +20,7 @@ KBO · MLB · NPB 선수 기록과 세이버 지표(wOBA, wRC+, FIP, WAR 등)를
 | `scraper/mlb/fetch.py` | MLB 수집기 — MLB 공식 Stats API |
 | `scraper/npb/history.py` | NPB 1936~2004 — 선수 개인 페이지의 연도별 기록을 시즌별로 묶음 (fetch.py가 2005년 이전 연도에 자동으로 사용) |
 | `scraper/npb/fetch.py` | NPB 수집기 — npb.jp 시즌 기록 + 경기별 박스스코어(선발·QS·투구 수·구장 보정) |
+| `scraper/npb/post.py` | NPB 포스트시즌 → `data/npb/연도_post.json` (없는 시즌은 자동으로 채움) |
 | `data/npb/_box_연도.json`, `_players.json` | NPB 박스스코어·선수 이름 캐시 (매일 업데이트 때 새 경기만 받으려고) |
 | `data/npb/_history_players.json`, `_links.json` | NPB 선수 페이지 캐시와 선수 번호 연결표 — 동명이인을 이름이 아니라 npb.jp 선수 번호로 구분 |
 | `scraper/process.py` | 원본 → 세이버 지표 (세 리그 공통, `--league kbo/mlb/npb`) |
@@ -65,7 +66,7 @@ npm run serve                                 # http://localhost:8000
 | 수비 추정(Fld) | O (2001~) | O | X (수비 이닝이 없음, 포지션 보정만 2005~) |
 | 구장 보정 | O (2001~) | O (경기 결과로 계산) | O (2005~) |
 | 선발·QS·투구 수 | O | 선발·투구 수 O, QS X | 선발·QS 2005~, 투구 수 2016~ |
-| 포스트시즌 | O | O | X |
+| 포스트시즌 | O | O | 일본시리즈 1950~, 클라이맥스시리즈 2011~ |
 | 구종가치 | O (2009~) | X | X |
 
 MLB도 FanGraphs 값을 가져오지 않고 KBO와 같은 공식으로 직접 계산해요. 그래서 FanGraphs의 실제 fWAR와는 숫자가 달라요 (특히 수비).
