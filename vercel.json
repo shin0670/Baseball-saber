@@ -5,6 +5,6 @@
   "outputDirectory": "site",
   "cleanUrls": true,
   "headers": [
-    { "source": "/data/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=600, stale-while-revalidate=86400" }] }
+    { "source": "/data/:league/:year(18\\d{2}|19\\d{2}|20[01]\\d).json", "headers": [{ "key": "Cache-Control", "value": "public, max-age=600, stale-while-revalidate=86400" }] }
   ]
 }
