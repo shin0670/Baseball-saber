@@ -1,11 +1,9 @@
 {
- "scrapedAt": "2026-12-15T11:06:07+00:00",
+ "scrapedAt": "2026-12-18T12:43:59+00:00",
  "errors": [],
  "warnings": [
-  "2016: starters not matched to a pitcher line: [('d', 'id:33535132')]",
-  "2017: starters not matched to a pitcher line: [('d', 'id:33535132')]",
-  "2019: starters not matched to a pitcher line: [('b', 'id:51755136')]",
-  "2020: starters not matched to a pitcher line: [('b', 'id:51755136')]"
+  "postseason box: 盗塁 松井 (2 players)",
+  "postseason box: 盗塁刺 松田 (2 players)"
  ],
  "source": "npb.jp"
 }
