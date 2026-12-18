@@ -23,6 +23,8 @@ KBO · MLB · NPB 선수 기록과 세이버 지표(wOBA, wRC+, FIP, WAR 등)를
 | `scraper/npb/post.py` | NPB 포스트시즌 → `data/npb/연도_post.json` (없는 시즌은 자동으로 채움) |
 | `data/npb/_box_연도.json`, `_players.json` | NPB 박스스코어·선수 이름 캐시 (매일 업데이트 때 새 경기만 받으려고) |
 | `data/npb/_history_players.json`, `_links.json` | NPB 선수 페이지 캐시와 선수 번호 연결표 — 동명이인을 이름이 아니라 npb.jp 선수 번호로 구분 |
+| `scraper/names_ko.py` | MLB·NPB 선수 이름을 한국어로 바꿈. NPB는 선수 페이지의 공식 읽기를 조금씩 받아 씀 |
+| `data/names/mlb.json`, `npb.json` | 선수 번호 → 한국어 이름표. 이름을 고치려면 여기서 그 줄만 바꾸고 `npm run calc` (NPB는 `npb_status.json`의 `fix`에 번호도 추가) |
 | `scraper/process.py` | 원본 → 세이버 지표 (세 리그 공통, `--league kbo/mlb/npb`) |
 | `scraper/build_all.py` | 세 리그를 한 번에 계산 |
 

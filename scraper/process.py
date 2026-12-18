@@ -22,6 +22,7 @@ Method notes (also shown on the site):
     Before 2001 KBO has no fielding/baserunning tables -> batting WAR only.
 """
 import json, sys, os
+import names_ko
 from collections import defaultdict, Counter
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -511,6 +512,10 @@ PSPCOLS = ["y", "s", "id", "tm", "team", "G", "W", "L", "SV", "HLD", "CG", "SHO"
 os.makedirs(OUT, exist_ok=True)
 sep = (",", ":")
 dump = lambda name, obj: json.dump(obj, open(f"{OUT}/{name}", "w", encoding="utf-8"), ensure_ascii=False, separators=sep)
+# MLB/NPB names are shown in Korean (data/names/, see names_ko.py); the original stays in index.json for search
+original = dict(players)
+to_ko = names_ko.korean(LEAGUE_ID)
+players = {i: to_ko(i, n) for i, n in players.items()}
 names_of = lambda *lists: {i: players[i] for rows, at in lists for i in (r[at] for r in rows)}
 # one file per season, so the page only downloads the seasons it shows: <year>.json = {"h": batters, "p": pitchers, "n": names}
 by_h, by_p = defaultdict(list), defaultdict(list)
@@ -539,6 +544,7 @@ for rows, cols, bat in ((HROWS, HCOLS, True), (PROWS, PCOLS, False)):
         o["pa" if bat else "outs"] += r[c["PA" if bat else "outs"]] or 0
         o["war"] += r[c["WAR"]] or 0
 dump("index.json", [[i, players[i], o["y0"], o["y1"], o["tm"], o["team"], o["pa"], o["outs"], round(o["war"], 2), o["pos"]]
+                    + ([original[i]] if original[i] != players[i] else [])
                     for i, o in INDEX.items()])
 last_club = {}
 for r in HROWS + PROWS:
@@ -548,6 +554,8 @@ dump("meta.json", {"hc": HCOLS, "pc": PCOLS, "clubs": [[k, y, t] for k, (y, t) i
                    "psYears": sorted({r[0] for r in PSH + PSP}, reverse=True), "series": SERIES_NAME, "scrapedAt": meta_in.get("scrapedAt"),
                    "league": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in L.items()} for L in LEAGUE]})
 print(f"seasons {len(LEAGUE)}  hitters {len(HROWS)}  pitchers {len(PROWS)}  post-h {len(PSH)}  post-p {len(PSP)}  players {len(players)}")
+if getattr(to_ko, "unknown", None):
+    print(f"한국어 이름을 못 찾은 선수 {len(to_ko.unknown)}명 (원래 이름으로 표시): " + ", ".join(to_ko.unknown[:20]))
 print("scrape errors:", meta_in.get("errors"))
 for w in meta_in.get("warnings") or []:
     print("  warning:", w)

@@ -644,6 +644,13 @@ def main():
             "errors": errors[:50], "warnings": warnings[:100], "source": "npb.jp"}
     json.dump(meta, open(os.path.join(OUT, "_meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"저장: {os.path.normpath(OUT)}/ · 시즌 {done}개 · 실패 {len(errors)}개")
+    # official name readings for the Korean names, a part of the players each run (never fails the season update)
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        import names_ko
+        names_ko.fetch(1500)
+    except Exception as e:  # noqa: BLE001
+        print(f"이름 읽기는 건너뜀: {e}")
 
 
 if __name__ == "__main__":

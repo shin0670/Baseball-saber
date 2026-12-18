@@ -260,6 +260,8 @@ const ipf = o => o == null ? '-' : Math.floor(o / 3) + (o % 3 ? ` ${o % 3}/3` : 
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const choOf = s => [...s].map(ch => { const c = ch.charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 ? CHO[Math.floor(c / 588)] : ch; }).join('');
 const isCho = s => /^[ㄱ-ㅎ]+$/.test(s);
+// search form: no spaces or dots, full-width letters and accents folded (José -> jose); NFC puts Hangul back together
+const keyOf = s => s.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replace(/[\s.'’·-]+/g, '').toLowerCase();
 
 // ---------- data ----------
 const objs = t => t.rows.map(r => { const o = {}; t.cols.forEach((c, i) => o[c] = r[i]); return o; });
@@ -295,10 +297,11 @@ const TAKE = {
     for (const r of d.PP) { r.s = String(r.s); r.IP = r.outs / 3; }
   },
   index(d, rows) {
-    d.idx = rows.map(([id, name, y0, y1, tm, team, pa, outs, war, pos]) => {
-      const o = { id, name, y0, y1, tm, team, pa, ip: outs / 3, war, pos };
+    d.idx = rows.map(([id, name, y0, y1, tm, team, pa, outs, war, pos, orig]) => {
+      const o = { id, name, orig, y0, y1, tm, team, pa, ip: outs / 3, war, pos };  // orig: the name in its own language (MLB/NPB)
       o.pitcher = o.ip > o.pa / 4.3; if (o.pitcher) o.pos = '투수';
-      o.cho = choOf(name); o.key = name.replace(/\s+/g, '').toLowerCase();
+      o.key = keyOf(name); o.cho = choOf(o.key); o.alt = orig ? keyOf(orig) : '';
+      o.words = `${name} ${orig || ''}`.split(/\s+/).slice(1).map(keyOf).filter(Boolean); o.chos = o.words.map(choOf);  // so a family name counts as a start too
       return o;
     });
     d.byId = new Map(d.idx.map(o => [o.id, o]));
@@ -334,7 +337,7 @@ function applyLeague() {
   document.title = `${LG.name} 기록 · BaseballSaber`;
   $('#nav [data-v="post"]').hidden = !D.psYears.length;
   $('#foot').innerHTML = '';
-  $('#q').placeholder = LGID === 'kbo' ? '선수 이름 검색 (초성도 돼요: ㄱㄷㅇ)' : LGID === 'mlb' ? '선수 이름 검색 (영어: ohtani, judge)' : '선수 이름 검색 (일본어: 大谷)';
+  $('#q').placeholder = LGID === 'kbo' ? '선수 이름 검색 (초성도 돼요: ㄱㄷㅇ)' : LGID === 'mlb' ? '선수 이름 검색 (저지, ㅈㅈ, judge)' : '선수 이름 검색 (사카모토, 坂本)';
   if (m.scrapedAt) $('#foot').innerHTML = `출처: ${LG.source} · ${esc(new Date(m.scrapedAt).toLocaleString('ko-KR', { dateStyle: 'long', timeStyle: 'short' }))} 기준 · 세이버 지표는 이 사이트가 공식 기록으로 직접 계산했어요 (<button data-go="guide">계산 방식</button>)`;
 }
 
@@ -663,7 +666,7 @@ function renderPlayer() {
   <button class="back" id="back">‹ 이전 화면</button>
   <section class="panel">
     <div class="profile">${face(P.id, P.tm, P.y1, 'lg')}<div><h1>${esc(P.name)}</h1>
-      <div class="meta"><span>${teamDot(P.tm)} ${esc(P.team)}</span><span>${esc(P.pos || (pit ? '투수' : '타자'))}</span><span>${P.y0 === P.y1 ? P.y0 : `${P.y0}–${P.y1}`} (${new Set(main.map(r => r.y)).size}시즌)</span>${teams.length > 1 ? `<span>${teams.map(esc).join(' → ')}</span>` : ''}</div></div></div>
+      <div class="meta">${P.orig ? `<span>${esc(P.orig)}</span>` : ''}<span>${teamDot(P.tm)} ${esc(P.team)}</span><span>${esc(P.pos || (pit ? '투수' : '타자'))}</span><span>${P.y0 === P.y1 ? P.y0 : `${P.y0}–${P.y1}`} (${new Set(main.map(r => r.y)).size}시즌)</span>${teams.length > 1 ? `<span>${teams.map(esc).join(' → ')}</span>` : ''}</div></div></div>
   </section>
   <section class="panel">
     <div class="panel-h"><h2>${last.y} 시즌</h2><span class="sub">${esc(last.team)}${pit ? ` · ${ipf(last.outs)}이닝` : ` · ${last.PA}타석`}</span></div>
@@ -759,11 +762,11 @@ function renderGuide() {
   const T = (k, s, b, f) => `<div class="term"><h4>${k}<span>${s}</span></h4><p>${b}</p>${f ? `<code>${f}</code>` : ''}</div>`;
   const LGNOTE = {
     kbo: ['KBO 공식 기록실(koreabaseball.com)에서 1982년부터 받아요.', '아래 설명은 KBO 기준으로 쓰여 있어요.'],
-    mlb: ['MLB 공식 Stats API(statsapi.mlb.com)에서 1876년부터 받아요. 선수 이름은 영어로 나와요 (예: ohtani 로 검색).',
+    mlb: ['MLB 공식 Stats API(statsapi.mlb.com)에서 1876년부터 받아요. 선수 이름은 한국어로 적었고, 영어로도 검색돼요 (예: 오타니, ohtani). 덜 알려진 선수는 발음을 추정해서 적은 경우가 있어요.',
           'KBO와 같은 공식으로 직접 계산해서 FanGraphs의 실제 fWAR와는 달라요. 특히 수비는 UZR·OAA 대신 처리 아웃으로 추정한 값이에요. 시즌 전체를 한 리그 환경으로 계산해서 아메리칸리그·내셔널리그 차이(지명타자 등)는 따로 보정하지 않아요.',
           '투수도 타석에 들어선 시즌은 타자 기록에 "투수"로 나와요. 퀄리티스타트(QS)는 API에 없어서 0으로 보여요.',
           '1880년대까지의 정규시즌과 1970년대까지의 포스트시즌은 원본의 상대 타자 수가 잘못된 투수가 많아요. 그런 투수는 상대 타자 수를 아웃·안타·볼넷·사구로 추정해서 K%·BB%를 계산해요.', '아래 설명은 KBO 기준으로 쓰여 있고, 계산 공식은 세 리그가 같아요.'],
-    npb: ['NPB 공식 기록 페이지(npb.jp)에서 받아요. 선수 이름은 일본어로 나와요.',
+    npb: ['NPB 공식 기록 페이지(npb.jp)에서 받아요. 선수 이름은 한국어로 적었고, 일본어로도 검색돼요 (예: 사카모토, 坂本). 이름 읽기가 공개되지 않은 선수는 추정해서 적은 경우가 있어요.',
           '2005년부터는 시즌 기록 페이지를, 그 전 시즌은 선수 개인 페이지의 연도별 기록을 모아서 만들어요. 옛 시즌은 수비 기록이 없어 포지션 보정이 빠지고, 선발은 추정값이며 구장 보정이 없어요. 선수 이름도 지금 등록명으로 나와요.',
           'NPB 수비 기록에는 수비 이닝이 없어서 출장 경기로 포지션 보정만 하고 수비 범위 추정(Fld)은 0으로 둬요. 외야는 좌·중·우 구분 없이 "외야수"로 묶여요.',
           '선발 등판·퀄리티스타트·구장 보정은 경기별 박스스코어를 모아서 계산해요. 투구 수는 박스스코어에 투구 수가 나오는 2016년부터 있어요.',
@@ -805,17 +808,18 @@ function renderGuide() {
 const box = $('#sbox'), qi = $('#q'), sg = $('#sugg');
 let hits = [], sel = -1;
 function search(q) {
-  q = q.trim().replace(/\s+/g, '').toLowerCase();
+  q = keyOf(q);
   if (!q || !D || !D.idx) return [];
   const cho = isCho(q);
   const scored = [];
   for (const o of D.idx) {
     let s = -1;
-    if (cho) { const i = o.cho.indexOf(q); if (i >= 0) s = o.cho === q ? 3 : i === 0 ? 2 : 1; }
+    if (cho) { const i = o.cho.indexOf(q); if (i >= 0) s = o.cho === q ? 3 : i === 0 || o.chos.some(w => w.startsWith(q)) ? 2 : 1; }
     else if (o.key === q) s = 4;
-    else if (o.key.startsWith(q)) s = 3;
+    else if (o.key.startsWith(q) || o.words.some(w => w.startsWith(q))) s = 3;
     else if (o.key.includes(q)) s = 2;
-    else if (q.length > 1 && /[ㄱ-ㅎ]$/.test(q) && o.name.startsWith(q.slice(0, -1)) && o.cho[q.length - 1] === q.at(-1)) s = 1;
+    else if (o.alt && o.alt.includes(q)) s = o.alt === q ? 4 : o.alt.startsWith(q) ? 3 : 2;
+    else if (q.length > 1 && /[ㄱ-ㅎ]$/.test(q) && o.key.startsWith(q.slice(0, -1)) && o.cho[q.length - 1] === q.at(-1)) s = 1;
     if (s >= 0) scored.push([s, (o.y1 >= D.years[0] - 1 ? 1e6 : 0) + o.pa + o.ip * 4.3, o]);
   }
   return scored.sort((a, b) => b[0] - a[0] || b[1] - a[1]).slice(0, 8).map(x => x[2]);
@@ -834,7 +838,7 @@ function showSugg() {
     getFile(d, 'index').then(() => { if (D === d && qi.value.trim()) showSugg(); }, () => { if (D === d) sg.innerHTML = '<div class="none">선수 목록을 불러오지 못했어요. 다시 입력해 보세요.</div>'; });
   }
   sg.innerHTML = !D || !D.idx ? '<div class="none">선수 목록을 불러오는 중…</div>' : hits.length ? hits.map((o, i) => `<button role="option" data-pid="${esc(o.id)}" aria-selected="${i === sel}">${face(o.id, o.tm, o.y1, 'sm')}
-    <span><span class="nm">${hl(o.name, q)}</span><br><span class="info">${esc(o.team)} · ${esc(o.pos || '')} · ${o.y0 === o.y1 ? o.y0 : o.y0 + '–' + o.y1}</span></span>
+    <span><span class="nm">${hl(o.name, q)}</span><br><span class="info">${o.orig ? esc(o.orig) + ' · ' : ''}${esc(o.team)} · ${esc(o.pos || '')} · ${o.y0 === o.y1 ? o.y0 : o.y0 + '–' + o.y1}</span></span>
     <span class="war">통산 WAR<br><b class="num">${o.war.toFixed(1)}</b></span></button>`).join('')
     : `<div class="none">'${esc(q)}' 선수를 찾지 못했어요. 이름을 다시 확인해 주세요.</div>`;
   sg.hidden = false; box.setAttribute('aria-expanded', 'true');
